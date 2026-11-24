@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+android/build/
+# signing keys stay local, never in git
+*.keystore
+*.jks
+target/
+dist/

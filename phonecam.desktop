@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=PhoneCam
+Comment=Use your Android phone as a webcam
+Exec=phonecam-gui
+Icon=camera-web
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=webcam;camera;phone;android;
+StartupWMClass=io.github.phonecam.PhoneCam
+Actions=toggle;stop;
+
+[Desktop Action toggle]
+Name=Start / Stop camera
+Exec=phonecam toggle
+
+[Desktop Action stop]
+Name=Stop camera
+Exec=phonecam stop
