@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""PhoneCam desktop window (GTK4 + libadwaita).
+
+Start/stop the phone webcam, pause it, watch a live preview, and change
+camera, resolution, frame rate and quality. While PhoneCam runs, changes go
+to its control server (127.0.0.1:7748) and apply live; while it's stopped,
+they're saved for the next start.
+
+The preview comes from PhoneCam's relay (a small copy of the video over a shm
+socket), so it works while Meet/Zoom are using the camera.
+"""
+
+import importlib.machinery
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections import deque
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gst", "1.0")
+from gi.repository import Adw, GLib, Gst, Gtk  # noqa: E402
+
+
+def load_phonecam_module():
+    """Reuse config/pid helpers from the phonecam script (next to this file, or on PATH)."""
+    here = Path(__file__).resolve().parent / "phonecam"
+    path = here if here.exists() else Path(shutil.which("phonecam") or "")
+    if not path.is_file():
+        sys.exit("phonecam script not found; run install.sh")
+    loader = importlib.machinery.SourceFileLoader("phonecam_core", str(path))
+    spec = importlib.util.spec_from_loader("phonecam_core", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod, path
+
+
+pc, PHONECAM_PATH = load_phonecam_module()
+BASE = f"http://127.0.0.1:{pc.CONTROL_PORT}"
+POLL_SECONDS = 2
+
+RESOLUTIONS = [("720p", "720p (1280×720)"), ("1080p", "1080p (1920×1080)")]
+FPS = [(f, f"{f} fps") for f in pc.ALLOWED_FPS]
+BITRATES = [("4M", "Low (4 Mbps)"), ("6M", "Medium (6 Mbps)"), ("8M", "Good (8 Mbps)"),
+            ("12M", "High (12 Mbps)"), ("16M", "Very high (16 Mbps)")]
+
+
+def http(method, path, body=None, timeout=3):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(BASE + path, data=data, method=method,
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r), None
+    except urllib.error.HTTPError as e:
+        try:
+            return None, json.load(e).get("error", f"Error {e.code}")
+        except Exception:
+            return None, f"Error {e.code}"
+    except Exception:
+        return None, "unreachable"
+
+
+# ---------- preview: small frames shared by the phonecam relay over a shm socket ----------
+
+class ShmPreview:
+    """Shows the relay's 640x360 preview frames in a GdkPaintable. Reconnects on its own,
+    so it keeps working across camera restarts. Meet/Zoom are unaffected: they read the
+    real webcam device, which the relay feeds separately."""
+
+    def __init__(self):
+        self.running = False
+        self.frame_times = deque(maxlen=120)
+        self.pipeline = Gst.parse_launch(
+            f"shmsrc name=src socket-path={pc.PREVIEW_SOCKET} is-live=true do-timestamp=true "
+            f"! {pc.PREVIEW_CAPS},framerate=0/1 ! queue max-size-buffers=1 leaky=downstream "
+            "! videoconvert ! gtk4paintablesink name=sink sync=false")
+        self.paintable = self.pipeline.get_by_name("sink").get_property("paintable")
+        pad = self.pipeline.get_by_name("src").get_static_pad("src")
+        pad.add_probe(Gst.PadProbeType.BUFFER, self._on_buffer)
+        bus = self.pipeline.get_bus()
+        bus.add_signal_watch()
+        bus.connect("message::error", self._on_error)
+        bus.connect("message::eos", self._on_error)
+        self.retry_id = None
+
+    def _on_buffer(self, _pad, _info):
+        self.frame_times.append(time.monotonic())
+        return Gst.PadProbeReturn.OK
+
+    def _on_error(self, *_):
+        # Socket missing or relay restarted: reset and try again shortly.
+        self.pipeline.set_state(Gst.State.NULL)
+        if self.running and self.retry_id is None:
+            self.retry_id = GLib.timeout_add(1000, self._retry)
+
+    def _retry(self):
+        self.retry_id = None
+        if self.running:
+            if pc.PREVIEW_SOCKET.exists():
+                self.pipeline.set_state(Gst.State.PLAYING)
+            else:
+                self.retry_id = GLib.timeout_add(1000, self._retry)
+        return False
+
+    def start(self):
+        self.running = True
+        self._retry()
+
+    def stop(self):
+        self.running = False
+        if self.retry_id is not None:
+            GLib.source_remove(self.retry_id)
+            self.retry_id = None
+        self.pipeline.set_state(Gst.State.NULL)
+
+    def stats(self):
+        """(fps, worst gap ms) over the last ~2 seconds, or None if no recent frames."""
+        now = time.monotonic()
+        recent = [t for t in self.frame_times if now - t < 2.0]
+        if len(recent) < 2 or now - recent[-1] > 1.0:
+            return None
+        gaps = [b - a for a, b in zip(recent, recent[1:])]
+        return (len(recent) - 1) / (recent[-1] - recent[0]), max(gaps) * 1000
+
+
+# ---------- window ----------
+
+class PhoneCamWindow(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="PhoneCam")
+        self.set_default_size(480, 860)
+        self.updating = False      # True while syncing widgets from state (ignore their signals)
+        self.busy = False          # start/stop in progress
+        self.camera_ids = []
+
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        self.toast = Adw.ToastOverlay()
+        toolbar.set_content(self.toast)
+        self.set_content(toolbar)
+
+        page = Adw.PreferencesPage()
+        self.toast.set_child(page)
+
+        # --- preview ---
+        preview_group = Adw.PreferencesGroup()
+        page.add(preview_group)
+        self.preview = ShmPreview()
+        self.preview_ready = False
+        self.picture = Gtk.Picture(paintable=self.preview.paintable, can_shrink=True,
+                                   content_fit=Gtk.ContentFit.CONTAIN)
+        self.picture.set_size_request(-1, 260)
+        frame = Gtk.Frame(child=self.picture)
+        frame.add_css_class("card")
+        frame.set_overflow(Gtk.Overflow.HIDDEN)
+        self.no_signal = Gtk.Label(label="Camera off")
+        self.no_signal.add_css_class("title-3")
+        self.no_signal.add_css_class("dim-label")
+        overlay = Gtk.Overlay(child=frame)
+        overlay.add_overlay(self.no_signal)
+        preview_group.add(overlay)
+        self.preview_stats = Gtk.Label(xalign=0, margin_top=6)
+        self.preview_stats.add_css_class("caption")
+        self.preview_stats.add_css_class("dim-label")
+        preview_group.add(self.preview_stats)
+
+        # --- status + power ---
+        status_group = Adw.PreferencesGroup()
+        page.add(status_group)
+        self.status_row = Adw.ActionRow(title="Stopped", subtitle="Phone camera is off")
+        self.status_icon = Gtk.Image.new_from_icon_name("camera-web-symbolic")
+        self.status_icon.set_pixel_size(32)
+        self.status_row.add_prefix(self.status_icon)
+        status_group.add(self.status_row)
+
+        self.power_btn = Gtk.Button(label="Start camera")
+        self.power_btn.add_css_class("pill")
+        self.power_btn.add_css_class("suggested-action")
+        self.power_btn.set_margin_top(12)
+        self.power_btn.connect("clicked", self.on_power)
+        status_group.add(self.power_btn)
+
+        live = Adw.PreferencesGroup()
+        page.add(live)
+        self.pause_row = Adw.SwitchRow(title="Pause camera",
+                                       subtitle="Keep PhoneCam running but stop the video")
+        self.pause_row.connect("notify::active", self.on_pause)
+        live.add(self.pause_row)
+        self.preview_row = Adw.SwitchRow(title="Show preview", active=True,
+                                         subtitle="Turn off to save a little CPU")
+        self.preview_row.connect("notify::active", self.on_preview_toggle)
+        live.add(self.preview_row)
+
+        # --- settings ---
+        settings = Adw.PreferencesGroup(
+            title="Settings",
+            description="Changes apply right away (the video pauses for a few seconds).")
+        page.add(settings)
+        self.camera_row = Adw.ComboRow(title="Camera")
+        self.camera_row.set_model(Gtk.StringList.new([]))
+        self.camera_row.connect("notify::selected", self.on_camera)
+        settings.add(self.camera_row)
+        self.res_row = self.combo(settings, "Resolution", RESOLUTIONS, "res")
+        self.fps_row = self.combo(settings, "Frame rate", FPS, "fps")
+        self.bitrate_row = self.combo(settings, "Quality", BITRATES, "bitrate")
+
+        # --- connection ---
+        conn = Adw.PreferencesGroup(title="Connection",
+                                    description="USB is used first; Wi-Fi when no cable is plugged in.")
+        page.add(conn)
+        self.phone_row = Adw.ActionRow(title="Phone", subtitle="—")
+        conn.add(self.phone_row)
+        self.wifi_row = Adw.EntryRow(title="Wi-Fi address (IP:port)")
+        self.wifi_row.set_show_apply_button(True)
+        self.wifi_row.connect("apply", self.on_wifi_apply)
+        conn.add(self.wifi_row)
+
+        self.connect("close-request", self.on_close)
+        self.preview.start()
+        self.refresh()
+        GLib.timeout_add_seconds(POLL_SECONDS, self.refresh)
+        GLib.timeout_add(500, self.update_preview_stats)
+
+    # ---------- widgets ----------
+
+    def combo(self, group, title, options, key):
+        row = Adw.ComboRow(title=title)
+        row.set_model(Gtk.StringList.new([label for _, label in options]))
+        row.options = options
+        row.key = key
+        row.connect("notify::selected", self.on_setting)
+        group.add(row)
+        return row
+
+    def set_combo(self, row, value):
+        for i, (v, _) in enumerate(row.options):
+            if v == value:
+                row.set_selected(i)
+                return
+
+    def notify(self, text):
+        self.toast.add_toast(Adw.Toast(title=text, timeout=3))
+        return False
+
+    def update_preview_stats(self):
+        if not self.preview_row.get_active():
+            self.no_signal.set_label("Preview off")
+            self.no_signal.set_visible(True)
+            self.preview_stats.set_label("")
+            return True
+        stats = self.preview.stats()
+        self.no_signal.set_visible(stats is None)
+        if stats is None:
+            if not pc.read_pid():
+                self.no_signal.set_label("Camera off")
+            elif not self.preview_ready:
+                self.no_signal.set_label("Preview needs one-time setup:\nrun ~/phonecam/install.sh")
+            else:
+                self.no_signal.set_label("No video")
+            self.preview_stats.set_label("")
+        else:
+            fps, gap = stats
+            smooth = "smooth" if gap < 80 else ("some stutter" if gap < 200 else "stuttering")
+            self.preview_stats.set_label(f"{fps:.0f} fps · longest gap {gap:.0f} ms ({smooth})")
+        return True
+
+    # ---------- state sync ----------
+
+    def refresh(self):
+        threading.Thread(target=self._fetch, daemon=True).start()
+        return True
+
+    def _fetch(self):
+        running = pc.read_pid() is not None
+        live, _ = http("GET", "/status") if running else (None, None)
+        devices = pc.list_devices()
+        GLib.idle_add(self._apply_state, running, live, pc.load_config(), devices)
+
+    def _apply_state(self, running, live, cfg, devices):
+        self.updating = True
+        state = dict(cfg)
+        if live:
+            state.update(live)
+
+        if not running:
+            title, sub, icon = "Stopped", "Phone camera is off", "camera-disabled-symbolic"
+        elif not live:
+            title, sub, icon = "Starting…", "Waiting for PhoneCam", "content-loading-symbolic"
+        else:
+            via = live.get("via")
+            via_txt = f" via {via}" if via else ""
+            hint = " · USB is smoother than Wi-Fi" if via == "Wi-Fi" else ""
+            title, sub, icon = {
+                "streaming": ("Camera on", f"Streaming to {cfg['device']}{via_txt}{hint}",
+                              "camera-web-symbolic"),
+                "paused": ("Paused", f"Video stopped{via_txt}", "media-playback-pause-symbolic"),
+                "waiting": ("Waiting for phone", "Plug in USB or turn on Wireless debugging",
+                            "phone-symbolic"),
+                "reconnecting": ("Reconnecting…", f"Connection dropped{via_txt}",
+                                 "view-refresh-symbolic"),
+            }.get(live["status"], (live["status"].capitalize(), "", "camera-web-symbolic"))
+        self.status_row.set_title(title)
+        self.status_row.set_subtitle(sub)
+        self.status_icon.set_from_icon_name(icon)
+
+        if not self.busy:
+            self.power_btn.set_label("Stop camera" if running else "Start camera")
+            for cls in ("suggested-action", "destructive-action"):
+                self.power_btn.remove_css_class(cls)
+            self.power_btn.add_css_class("destructive-action" if running else "suggested-action")
+            self.power_btn.set_sensitive(True)
+
+        self.preview_ready = bool(live and live.get("preview"))
+        self.pause_row.set_sensitive(bool(live))
+        self.pause_row.set_active(bool(live and live.get("paused")))
+
+        cams = state.get("cameras") or []
+        ids = [c["id"] for c in cams]
+        if ids != self.camera_ids:
+            self.camera_ids = ids
+            self.camera_row.set_model(Gtk.StringList.new(
+                [f"{c['label']} · up to {max(c['fps'])} fps" for c in cams]))
+        if state.get("camera") in ids:
+            self.camera_row.set_selected(ids.index(state["camera"]))
+        self.camera_row.set_subtitle("" if cams else "Start once with the phone connected to list cameras")
+
+        self.set_combo(self.res_row, state["res"])
+        self.set_combo(self.fps_row, int(state["fps"]))
+        self.set_combo(self.bitrate_row, state["bitrate"])
+
+        if devices:
+            self.phone_row.set_subtitle(", ".join(
+                f"{s} ({'USB' if usb else 'Wi-Fi'})" for s, usb in devices))
+        else:
+            self.phone_row.set_subtitle("Not connected")
+        if not self.wifi_row.has_focus() and self.wifi_row.get_text() != cfg.get("wifi", ""):
+            self.wifi_row.set_text(cfg.get("wifi", ""))
+
+        self.updating = False
+        return False
+
+    # ---------- actions ----------
+
+    def on_power(self, _btn):
+        running = pc.read_pid() is not None
+        self.busy = True
+        self.power_btn.set_sensitive(False)
+        self.power_btn.set_label("Stopping…" if running else "Starting…")
+
+        def work():
+            subprocess.run([sys.executable, str(PHONECAM_PATH), "stop" if running else "toggle"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            GLib.idle_add(done)
+
+        def done():
+            self.busy = False
+            self.refresh()
+            return False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def send(self, changes):
+        """Apply live if running, otherwise save to config for next start."""
+        def work():
+            msg = None
+            if pc.read_pid():
+                _, err = http("POST", "/set", changes)
+                if err:
+                    msg = "PhoneCam isn't responding" if err == "unreachable" else err
+            else:
+                cfg = pc.load_config()
+                cfg.update({k: v for k, v in changes.items() if k != "paused"})
+                pc.save_config(cfg)
+            if msg:
+                GLib.idle_add(self.notify, msg)
+            GLib.idle_add(lambda: (self.refresh(), False)[1])
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_setting(self, row, _pspec):
+        if self.updating or row.get_selected() == Gtk.INVALID_LIST_POSITION:
+            return
+        self.send({row.key: row.options[row.get_selected()][0]})
+
+    def on_camera(self, row, _pspec):
+        i = row.get_selected()
+        if self.updating or i == Gtk.INVALID_LIST_POSITION or i >= len(self.camera_ids):
+            return
+        self.send({"camera": self.camera_ids[i]})
+
+    def on_pause(self, row, _pspec):
+        if not self.updating:
+            self.send({"paused": row.get_active()})
+
+    def on_preview_toggle(self, row, _pspec):
+        if row.get_active():
+            self.preview.start()
+        else:
+            self.preview.stop()
+
+    def on_wifi_apply(self, row):
+        addr = row.get_text().strip()
+        cfg = pc.load_config()
+        cfg["wifi"] = addr
+        pc.save_config(cfg)
+
+        def work():
+            ok = bool(addr) and "connected to" in pc.adb("connect", addr, timeout=10)
+            GLib.idle_add(self.notify, f"Connected to {addr}" if ok else
+                          ("Saved" if not addr else f"Couldn't connect to {addr}"))
+            GLib.idle_add(lambda: (self.refresh(), False)[1])
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_close(self, *_):
+        self.preview.stop()
+        return False  # closing the window leaves the camera running
+
+
+class PhoneCamApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="io.github.phonecam.PhoneCam")
+
+    def do_activate(self):
+        win = self.props.active_window or PhoneCamWindow(self)
+        win.present()
+
+
+if __name__ == "__main__":
+    Gst.init(None)
+    sys.exit(PhoneCamApp().run(sys.argv))
