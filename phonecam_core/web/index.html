@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>PhoneCam</title>
+<style>
+:root{--bg:#121316;--card:#1c1e22;--hi:#2a2d33;--tx:#e8eaed;--mu:#a4a8b0;--ac:#4c8df6;--ok:#34c759;--wa:#ffb020;--or:#ff8a3d;--bad:#ff5a5f}
+@media(prefers-color-scheme:light){:root{--bg:#f4f5f7;--card:#fff;--hi:#e6e8ec;--tx:#1b1d21;--mu:#5b616b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px 16px 40px}
+h1{font-size:22px;margin:4px 4px 14px}
+.card{background:var(--card);border-radius:16px;padding:14px 16px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:10px}.sp{flex:1}
+h2{margin:0 0 8px;font-size:12px;letter-spacing:.06em;color:var(--mu);font-weight:700;text-transform:uppercase}
+.pill{padding:6px 14px;border-radius:20px;font-weight:700;color:#000;background:var(--mu)}
+.sub{color:var(--mu);font-size:13px;margin-top:8px}
+.acts{display:flex;justify-content:space-around;margin-bottom:12px}
+.act{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
+.act i{display:grid;place-items:center;width:72px;height:72px;border-radius:50%;background:var(--ac)}
+.act.sm i{width:56px;height:56px;background:var(--hi);margin:8px 0}
+.act:focus-visible i,.seg button:focus-visible{outline:3px solid var(--tx);outline-offset:2px}
+svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.act i{color:#fff}.act.sm i{color:var(--tx)}
+.m{display:flex}.m div{flex:1}.m b{display:block;font-size:20px}.m small{color:var(--mu);font-size:11px}
+canvas{width:100%;height:56px;display:block;margin-top:8px}
+.warn{color:var(--wa);font-size:13px;margin-top:6px;white-space:pre-line}
+.seg{display:flex;gap:6px;margin-top:4px}
+.seg button{flex:1;min-height:44px;border:0;border-radius:12px;background:var(--hi);color:var(--tx);font:inherit;font-weight:600;cursor:pointer}
+.seg button.on{background:var(--ac);color:#000}
+label.sw{display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer}
+label.sw span{flex:1}label.sw small{display:block;color:var(--mu);font-size:12px}
+input[type=checkbox]{width:44px;height:24px;accent-color:var(--ac)}
+.lab{color:var(--mu);font-size:12px;margin:12px 0 4px}
+.dis{opacity:.45;pointer-events:none}
+pre{margin:0;white-space:pre-wrap;color:var(--mu);font:12px/1.5 ui-monospace,monospace}
+#off{text-align:center;padding:60px 20px;color:var(--mu)}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>PhoneCam</h1>
+<div id="off" class="card" hidden><svg viewBox="0 0 24 24" style="width:56px;height:56px"><path d="M9.5 8H7.5a4 4 0 0 0 0 8h2M14.5 16h2a4 4 0 0 0 1.7-7.6M9 12h2.5M4 4l16 16"/></svg><p id="offmsg">PhoneCam is not running.<br>Start it with <code>phonecam start</code>.</p></div>
+<div id="ui" hidden>
+<div class="card"><div class="row"><span id="pill" class="pill">...</span><span class="sp"></span><b id="via"></b></div><div class="sub" id="sub"></div></div>
+<div class="acts">
+<button class="act" id="pause"><i><svg viewBox="0 0 24 24" id="pico"><path d="M8 5v14M16 5v14"/></svg></i><span id="plab">Pause</span></button>
+<button class="act sm" id="cam"><i><svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM9.5 12.5a2.7 2.7 0 0 1 4.6-1M14.5 14.5a2.7 2.7 0 0 1-4.6 1"/></svg></i><span>Switch camera</span></button>
+</div>
+<div class="card"><h2>Link</h2>
+<div class="m"><div><b id="dly">-</b><small>Network delay (est.)</small></div><div><b id="fps">-</b><small>FPS src &gt; out</small></div><div><b id="stl">-</b><small>Stalls / 5 s</small></div></div>
+<canvas id="sp" role="img" aria-label="Network delay history"></canvas>
+<div class="sub" id="lvl"></div><div class="warn" id="rsn"></div></div>
+<div class="card"><h2>Phone</h2><div class="row"><b id="bat">-</b><b id="tmp">-</b><span class="sp"></span><span class="pill" id="thm" hidden></span></div><div class="warn" id="cap"></div></div>
+<div class="card"><h2>Quality</h2>
+<label class="sw"><span>Auto quality<small>Lowers quality on a weak link, restores it later</small></span><input type="checkbox" id="auto"></label>
+<div id="man"><div class="lab">Resolution (ceiling when Auto is on)</div><div class="seg" data-k="res"><button data-v="720p">720p</button><button data-v="1080p">1080p</button></div>
+<div class="lab">Frame rate</div><div class="seg" data-k="fps"><button data-v="15">15</button><button data-v="24">24</button><button data-v="30">30</button></div>
+<div class="lab">Bitrate</div><div class="seg" data-k="bitrate"><button data-v="4M">4M</button><button data-v="6M">6M</button><button data-v="8M">8M</button><button data-v="12M">12M</button></div></div></div>
+<div class="card"><h2>Recent events</h2><pre id="ev"></pre></div>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const COL={ok:"--ok",degraded:"--wa",stalled:"--or",reconnecting:"--or",down:"--bad"};
+const WHY={usb_lost:"USB cable lost, using Wi-Fi",wifi_stalls:"Wi-Fi is stalling: try USB or move closer",high_latency:"High network delay",decoder_drops:"Laptop is dropping frames",low_light:"Low light: add light or lower fps",thermal:"Phone is warm",battery_low:"Phone battery is low",camera_busy:"Phone camera is busy",frozen:"Video froze",output_error:"Virtual camera error"};
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let st=null,hist=[],timer=null;
+async function api(m,p,b){const r=await fetch(p,{method:m,headers:b?{"Content-Type":"application/json"}:{},body:b?JSON.stringify(b):undefined});return r.json()}
+const set=b=>api("POST","/v2/set",b).then(poll).catch(()=>{});
+const act=a=>api("POST","/v2/action",{action:a}).then(poll).catch(()=>{});
+function pill(el,text,v){el.textContent=text;el.style.background=`var(${v})`}
+function spark(){const c=$("sp"),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;
+const x=c.getContext("2d");x.scale(d,d);x.strokeStyle="#8884";x.beginPath();x.moveTo(0,h-.5);x.lineTo(w,h-.5);x.moveTo(0,h/2);x.lineTo(w,h/2);x.stroke();
+if(hist.length<2)return;const mx=Math.max(100,...hist)*1.1,dx=w/59,x0=w-(hist.length-1)*dx;
+x.beginPath();hist.forEach((v,i)=>x[i?"lineTo":"moveTo"](x0+i*dx,h-3-(h-6)*v/mx));x.strokeStyle=css("--ac");x.lineWidth=2;x.lineJoin="round";x.stroke();
+x.lineTo(w,h);x.lineTo(x0,h);x.fillStyle=css("--ac")+"33";x.fill()}
+function render(){
+const s=st,h=s.health,o=s.output,t=s.transport,ph=s.phone,sm=s.stream,se=s.settings;
+const paused=s.paused||s.state==="paused";let txt,v;
+if(paused){txt="Paused";v="--mu"}else if(s.state==="waiting"||h.status==="down"){txt="Not connected";v="--bad"}
+else if(s.state==="reconnecting"||h.status==="reconnecting"){txt="Reconnecting";v="--or"}
+else if(s.state==="starting"){txt="Starting";v="--wa"}else if(o.frame_source==="hold"||h.status==="stalled"){txt="Holding";v="--or"}
+else{txt="Live";v=COL[h.status]||"--ok"}
+pill($("pill"),txt,v);
+$("via").textContent=t.kind==="usb"?"USB":t.kind==="wifi"?"Wi-Fi":"";
+const cam=(s.cameras.find(c=>c.id===se.camera)||{}).label||"Camera "+se.camera;
+$("sub").textContent=cam+(sm.since_s?"  |  up "+dur(sm.since_s):"");
+$("pico").innerHTML=paused?'<path d="M8 5l11 7-11 7z"/>':'<path d="M8 5v14M16 5v14"/>';
+$("plab").textContent=paused?"Resume":"Pause";
+$("cam").style.opacity=s.cameras.length>1?1:.4;
+const p95=h.latency_ms_p95;$("dly").textContent=p95==null?"-":p95+" ms";
+$("fps").textContent=h.fps_src==null?"-":Math.round(h.fps_src)+" > "+Math.round(h.fps_out||0);$("stl").textContent=h.stalls_5s;
+$("lvl").textContent=sm.size?`${sm.size}  |  ${sm.fps_target} fps  |  ${sm.bitrate}  |  level ${sm.level}${sm.decoder?"  |  "+sm.decoder:""}`:"-";
+$("rsn").textContent=(h.reasons||[]).map(r=>WHY[r]||r.replace(/_/g," ")).join("\n");
+$("bat").textContent=ph&&ph.battery_pct!=null?ph.battery_pct+"%"+(ph.charging?" ⚡":""):"-";
+$("tmp").textContent=ph&&ph.battery_temp_c!=null?ph.battery_temp_c.toFixed(1)+"°C":"-";
+const th=ph?ph.thermal_status||0:0,bt=ph&&ph.battery_temp_c||0,b=$("thm");
+if(ph){b.hidden=false;const l=th>=4||bt>=48?["Overheating","--bad"]:th>=3||bt>=45?["Hot","--or"]:th>=2||bt>=42?["Warm","--wa"]:["Cool","--ok"];pill(b,l[0],l[1])}else b.hidden=true;
+$("cap").textContent=sm.cap_reason?"Quality limited: "+(sm.cap_reason==="thermal"?"phone warm":"battery low"):"";
+$("auto").checked=se.adaptive;
+document.querySelectorAll(".seg").forEach(g=>g.querySelectorAll("button").forEach(bn=>bn.classList.toggle("on",bn.dataset.v===String(se[g.dataset.k]))));
+$("ev").textContent=(h.events||[]).slice(-5).map(e=>e.msg||e.code).join("\n")||"Nothing to report";
+if(!paused&&p95!=null){hist.push(p95);if(hist.length>60)hist.shift()}spark()}
+function dur(s){s=s|0;return s<60?s+"s":s<3600?(s/60|0)+"m "+s%60+"s":(s/3600|0)+"h "+(s%3600/60|0)+"m"}
+async function poll(){try{st=await api("GET","/v2/status");$("off").hidden=true;$("ui").hidden=false;render()}
+catch(e){st=null;$("ui").hidden=true;$("off").hidden=false}}
+$("pause").onclick=()=>st&&act(st.paused||st.state==="paused"?"resume":"pause");
+$("cam").onclick=()=>{if(!st||st.cameras.length<2)return;const c=st.cameras,i=c.findIndex(x=>x.id===st.settings.camera);set({camera:c[(i+1)%c.length].id})};
+$("auto").onchange=e=>set({adaptive:e.target.checked});
+document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{const k=b.parentNode.dataset.k;set({[k]:k==="fps"?+b.dataset.v:b.dataset.v})});
+function run(){clearInterval(timer);if(!document.hidden){poll();timer=setInterval(poll,1000)}}
+document.addEventListener("visibilitychange",run);run();
+</script></main></body></html>
