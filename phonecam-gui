@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
 """PhoneCam desktop window (GTK4 + libadwaita).
 
-Start/stop the phone webcam, pause it, watch a live preview, and change
-camera, resolution, frame rate and quality. While PhoneCam runs, changes go
-to its control server (127.0.0.1:7748) and apply live; while it's stopped,
-they're saved for the next start.
+Everything here talks to the running daemon over its control API (127.0.0.1:7748, /v2 with a
+fallback to v1); the live preview comes from the daemon's shm socket. While the daemon is
+stopped, settings are saved to the config file for the next start.
 
-The preview comes from PhoneCam's relay (a small copy of the video over a shm
-socket), so it works while Meet/Zoom are using the camera.
+Low CPU by design: the preview pipeline and the polling timer slow down or stop whenever the
+window is hidden or minimised.
 """
 
-import importlib.machinery
-import importlib.util
 import json
-import shutil
+import os
 import subprocess
 import sys
 import threading
@@ -23,38 +20,55 @@ import urllib.request
 from collections import deque
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+for p in (HERE, Path.home() / ".local" / "share" / "phonecam"):
+    if (p / "phonecam_core").is_dir():
+        sys.path.insert(0, str(p))
+        break
+
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gst", "1.0")
-from gi.repository import Adw, GLib, Gst, Gtk  # noqa: E402
+gi.require_version("Gdk", "4.0")
+from gi.repository import Adw, Gdk, GLib, Gst, Gtk  # noqa: E402
 
+try:
+    from phonecam_core import config as pcfg, osdeps  # noqa: E402
+except ImportError:
+    sys.exit("phonecam_core not found; run install.sh")
 
-def load_phonecam_module():
-    """Reuse config/pid helpers from the phonecam script (next to this file, or on PATH)."""
-    here = Path(__file__).resolve().parent / "phonecam"
-    path = here if here.exists() else Path(shutil.which("phonecam") or "")
-    if not path.is_file():
-        sys.exit("phonecam script not found; run install.sh")
-    loader = importlib.machinery.SourceFileLoader("phonecam_core", str(path))
-    spec = importlib.util.spec_from_loader("phonecam_core", loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod, path
+BASE = f"http://127.0.0.1:{osdeps.control_port()}"
+POLL_SECONDS = 1
+HIDDEN_POLL_SECONDS = 5
 
-
-pc, PHONECAM_PATH = load_phonecam_module()
-BASE = f"http://127.0.0.1:{pc.CONTROL_PORT}"
-POLL_SECONDS = 2
-
-RESOLUTIONS = [("720p", "720p (1280×720)"), ("1080p", "1080p (1920×1080)")]
-FPS = [(f, f"{f} fps") for f in pc.ALLOWED_FPS]
+RESOLUTIONS = [("720p", "720p (1280x720)"), ("1080p", "1080p (1920x1080)")]
+FPS = [(f, f"{f} fps") for f in pcfg.ALLOWED_FPS]
 BITRATES = [("4M", "Low (4 Mbps)"), ("6M", "Medium (6 Mbps)"), ("8M", "Good (8 Mbps)"),
             ("12M", "High (12 Mbps)"), ("16M", "Very high (16 Mbps)")]
 
+# health.status / state -> (pill text, css class)
+PILLS = {
+    "ok": ("Live", "pc-ok"), "degraded": ("Degraded", "pc-warn"), "stalled": ("Stalled", "pc-warn"),
+    "reconnecting": ("Reconnecting", "pc-warn"), "down": ("No phone", "pc-bad"),
+}
+REASONS = {
+    "usb_lost": "USB cable lost, using Wi-Fi", "wifi_stalls": "Wi-Fi is stalling; USB is smoother",
+    "high_latency": "High network delay", "decoder_drops": "Laptop is dropping frames",
+    "low_light": "Low light: add light or lower fps", "thermal": "Phone is warm",
+    "battery_low": "Phone battery is low", "camera_busy": "Phone camera is busy",
+    "frozen": "Video froze", "output_error": "Virtual camera error",
+}
+CSS = b"""
+.pc-pill { border-radius: 999px; padding: 3px 12px; font-weight: bold; color: #111; }
+.pc-ok { background: #34c759; } .pc-warn { background: #ffb020; }
+.pc-bad { background: #ff5a5f; } .pc-idle { background: alpha(currentColor, 0.18); color: inherit; }
+"""
 
-def http(method, path, body=None, timeout=3):
+
+def http(method, path, body=None, timeout=2):
+    """(json|None, error|None); error is "unreachable", "404", or the server's message."""
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(BASE + path, data=data, method=method,
                                  headers={"Content-Type": "application/json"})
@@ -62,6 +76,8 @@ def http(method, path, body=None, timeout=3):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.load(r), None
     except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None, "404"
         try:
             return None, json.load(e).get("error", f"Error {e.code}")
         except Exception:
@@ -70,35 +86,52 @@ def http(method, path, body=None, timeout=3):
         return None, "unreachable"
 
 
-# ---------- preview: small frames shared by the phonecam relay over a shm socket ----------
+def cli_command(*args):
+    sibling = HERE / "phonecam"
+    if sibling.is_file():
+        return [sys.executable, str(sibling), *args]
+    return ["phonecam", *args]
+
+
+def read_pid():
+    try:
+        pid = int(osdeps.pid_path().read_text().strip())
+        os.kill(pid, 0)
+        return pid
+    except (OSError, ValueError):
+        return None
+
+
+# ---------- preview: 640x360 I420 frames from the daemon's shm socket ----------
 
 class ShmPreview:
-    """Shows the relay's 640x360 preview frames in a GdkPaintable. Reconnects on its own,
-    so it keeps working across camera restarts. Meet/Zoom are unaffected: they read the
-    real webcam device, which the relay feeds separately."""
+    """Renders the daemon's preview frames. Reconnects by itself across daemon restarts.
+    stop() tears the pipeline down completely, so a hidden window costs no CPU."""
 
     def __init__(self):
         self.running = False
+        self.retry_id = None
         self.frame_times = deque(maxlen=120)
+        sock = osdeps.preview_socket()
         self.pipeline = Gst.parse_launch(
-            f"shmsrc name=src socket-path={pc.PREVIEW_SOCKET} is-live=true do-timestamp=true "
-            f"! {pc.PREVIEW_CAPS},framerate=0/1 ! queue max-size-buffers=1 leaky=downstream "
-            "! videoconvert ! gtk4paintablesink name=sink sync=false")
+            f"shmsrc name=src socket-path={sock} is-live=true do-timestamp=true "
+            "! video/x-raw,format=I420,width=640,height=360,pixel-aspect-ratio=1/1,framerate=0/1 "
+            "! queue max-size-buffers=1 leaky=downstream ! videoconvert "
+            "! gtk4paintablesink name=sink sync=false")
+        self.sock = sock
         self.paintable = self.pipeline.get_by_name("sink").get_property("paintable")
-        pad = self.pipeline.get_by_name("src").get_static_pad("src")
-        pad.add_probe(Gst.PadProbeType.BUFFER, self._on_buffer)
+        self.pipeline.get_by_name("src").get_static_pad("src").add_probe(
+            Gst.PadProbeType.BUFFER, self._on_buffer)
         bus = self.pipeline.get_bus()
         bus.add_signal_watch()
         bus.connect("message::error", self._on_error)
         bus.connect("message::eos", self._on_error)
-        self.retry_id = None
 
     def _on_buffer(self, _pad, _info):
         self.frame_times.append(time.monotonic())
         return Gst.PadProbeReturn.OK
 
     def _on_error(self, *_):
-        # Socket missing or relay restarted: reset and try again shortly.
         self.pipeline.set_state(Gst.State.NULL)
         if self.running and self.retry_id is None:
             self.retry_id = GLib.timeout_add(1000, self._retry)
@@ -106,15 +139,16 @@ class ShmPreview:
     def _retry(self):
         self.retry_id = None
         if self.running:
-            if pc.PREVIEW_SOCKET.exists():
+            if self.sock.exists():
                 self.pipeline.set_state(Gst.State.PLAYING)
             else:
                 self.retry_id = GLib.timeout_add(1000, self._retry)
         return False
 
     def start(self):
-        self.running = True
-        self._retry()
+        if not self.running:
+            self.running = True
+            self._retry()
 
     def stop(self):
         self.running = False
@@ -122,15 +156,14 @@ class ShmPreview:
             GLib.source_remove(self.retry_id)
             self.retry_id = None
         self.pipeline.set_state(Gst.State.NULL)
+        self.frame_times.clear()
 
-    def stats(self):
-        """(fps, worst gap ms) over the last ~2 seconds, or None if no recent frames."""
+    def fps(self):
         now = time.monotonic()
         recent = [t for t in self.frame_times if now - t < 2.0]
         if len(recent) < 2 or now - recent[-1] > 1.0:
             return None
-        gaps = [b - a for a, b in zip(recent, recent[1:])]
-        return (len(recent) - 1) / (recent[-1] - recent[0]), max(gaps) * 1000
+        return (len(recent) - 1) / (recent[-1] - recent[0])
 
 
 # ---------- window ----------
@@ -138,28 +171,37 @@ class ShmPreview:
 class PhoneCamWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="PhoneCam")
-        self.set_default_size(480, 860)
-        self.updating = False      # True while syncing widgets from state (ignore their signals)
-        self.busy = False          # start/stop in progress
+        self.set_default_size(460, 900)
+        self.updating = False
+        self.busy = False
         self.camera_ids = []
+        self.event_sig = None
+        self.event_rows = []
+        self.is_v1 = False
+        self.visible = True
+        self.poll_id = None
+        self.last_state = {}
+
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         toolbar = Adw.ToolbarView()
         toolbar.add_top_bar(Adw.HeaderBar())
         self.toast = Adw.ToastOverlay()
         toolbar.set_content(self.toast)
         self.set_content(toolbar)
-
         page = Adw.PreferencesPage()
         self.toast.set_child(page)
 
-        # --- preview ---
-        preview_group = Adw.PreferencesGroup()
-        page.add(preview_group)
+        # preview
+        g = Adw.PreferencesGroup()
+        page.add(g)
         self.preview = ShmPreview()
-        self.preview_ready = False
         self.picture = Gtk.Picture(paintable=self.preview.paintable, can_shrink=True,
                                    content_fit=Gtk.ContentFit.CONTAIN)
-        self.picture.set_size_request(-1, 260)
+        self.picture.set_size_request(-1, 240)
         frame = Gtk.Frame(child=self.picture)
         frame.add_css_class("card")
         frame.set_overflow(Gtk.Overflow.HIDDEN)
@@ -168,76 +210,118 @@ class PhoneCamWindow(Adw.ApplicationWindow):
         self.no_signal.add_css_class("dim-label")
         overlay = Gtk.Overlay(child=frame)
         overlay.add_overlay(self.no_signal)
-        preview_group.add(overlay)
-        self.preview_stats = Gtk.Label(xalign=0, margin_top=6)
-        self.preview_stats.add_css_class("caption")
-        self.preview_stats.add_css_class("dim-label")
-        preview_group.add(self.preview_stats)
+        g.add(overlay)
 
-        # --- status + power ---
-        status_group = Adw.PreferencesGroup()
-        page.add(status_group)
+        # status
+        g = Adw.PreferencesGroup()
+        page.add(g)
         self.status_row = Adw.ActionRow(title="Stopped", subtitle="Phone camera is off")
-        self.status_icon = Gtk.Image.new_from_icon_name("camera-web-symbolic")
-        self.status_icon.set_pixel_size(32)
-        self.status_row.add_prefix(self.status_icon)
-        status_group.add(self.status_row)
-
-        self.power_btn = Gtk.Button(label="Start camera")
+        self.pill = Gtk.Label(label="Off", valign=Gtk.Align.CENTER)
+        self.pill.add_css_class("pc-pill")
+        self.pill.add_css_class("pc-idle")
+        self.status_row.add_suffix(self.pill)
+        g.add(self.status_row)
+        self.power_btn = Gtk.Button(label="Start camera", margin_top=12)
         self.power_btn.add_css_class("pill")
         self.power_btn.add_css_class("suggested-action")
-        self.power_btn.set_margin_top(12)
         self.power_btn.connect("clicked", self.on_power)
-        status_group.add(self.power_btn)
+        g.add(self.power_btn)
 
-        live = Adw.PreferencesGroup()
-        page.add(live)
+        g = Adw.PreferencesGroup()
+        page.add(g)
         self.pause_row = Adw.SwitchRow(title="Pause camera",
-                                       subtitle="Keep PhoneCam running but stop the video")
+                                       subtitle="Shows a Paused card instead of video")
         self.pause_row.connect("notify::active", self.on_pause)
-        live.add(self.pause_row)
+        g.add(self.pause_row)
         self.preview_row = Adw.SwitchRow(title="Show preview", active=True,
                                          subtitle="Turn off to save a little CPU")
-        self.preview_row.connect("notify::active", self.on_preview_toggle)
-        live.add(self.preview_row)
+        self.preview_row.connect("notify::active", lambda *_: self.sync_preview())
+        g.add(self.preview_row)
 
-        # --- settings ---
-        settings = Adw.PreferencesGroup(
-            title="Settings",
-            description="Changes apply right away (the video pauses for a few seconds).")
-        page.add(settings)
-        self.camera_row = Adw.ComboRow(title="Camera")
-        self.camera_row.set_model(Gtk.StringList.new([]))
+        # health
+        g = Adw.PreferencesGroup(title="Link")
+        page.add(g)
+        self.delay_row = self.info_row(g, "Network delay (est.)")
+        self.fps_row_info = self.info_row(g, "Frame rate")
+        self.level_row = self.info_row(g, "Quality in use")
+        self.phone_info = self.info_row(g, "Phone")
+        self.events = Adw.ExpanderRow(title="Events", subtitle="Nothing to report")
+        g.add(self.events)
+
+        # settings
+        g = Adw.PreferencesGroup(title="Settings")
+        page.add(g)
+        self.auto_row = Adw.SwitchRow(title="Auto quality",
+                                      subtitle="Lowers quality on a weak link and restores it later")
+        self.auto_row.connect("notify::active", self.on_auto)
+        g.add(self.auto_row)
+        self.camera_row = Adw.ComboRow(title="Camera", model=Gtk.StringList.new([]))
         self.camera_row.connect("notify::selected", self.on_camera)
-        settings.add(self.camera_row)
-        self.res_row = self.combo(settings, "Resolution", RESOLUTIONS, "res")
-        self.fps_row = self.combo(settings, "Frame rate", FPS, "fps")
-        self.bitrate_row = self.combo(settings, "Quality", BITRATES, "bitrate")
+        g.add(self.camera_row)
+        self.res_row = self.combo(g, "Resolution", RESOLUTIONS, "res")
+        self.fps_row = self.combo(g, "Frame rate", FPS, "fps")
+        self.bitrate_row = self.combo(g, "Bitrate", BITRATES, "bitrate")
+        self.usb_row = Adw.SwitchRow(title="Prefer USB",
+                                     subtitle="Switch back to the cable when it is plugged in")
+        self.usb_row.connect("notify::active", lambda r, _p: self.on_bool("prefer_usb", r))
+        g.add(self.usb_row)
 
-        # --- connection ---
-        conn = Adw.PreferencesGroup(title="Connection",
-                                    description="USB is used first; Wi-Fi when no cable is plugged in.")
-        page.add(conn)
-        self.phone_row = Adw.ActionRow(title="Phone", subtitle="—")
-        conn.add(self.phone_row)
+        g = Adw.PreferencesGroup(title="Connection",
+                                 description="USB is used first; Wi-Fi when no cable is plugged in.")
+        page.add(g)
+        self.phone_row = Adw.ActionRow(title="Devices", subtitle="-")
+        g.add(self.phone_row)
         self.wifi_row = Adw.EntryRow(title="Wi-Fi address (IP:port)")
         self.wifi_row.set_show_apply_button(True)
         self.wifi_row.connect("apply", self.on_wifi_apply)
-        conn.add(self.wifi_row)
+        g.add(self.wifi_row)
 
+        self.connect("map", lambda *_: self.set_visible_state(True))
+        self.connect("unmap", lambda *_: self.set_visible_state(False))
         self.connect("close-request", self.on_close)
-        self.preview.start()
+        self.set_visible_state(True)
+        GLib.timeout_add(500, self.update_overlay)
+
+    # ---------- visibility: no work while hidden ----------
+
+    def minimised(self):
+        surface = self.get_surface()
+        return bool(surface and surface.get_state() & Gdk.ToplevelState.MINIMIZED)
+
+    def set_visible_state(self, visible):
+        self.visible = visible
+        self.sync_preview()
+        if self.poll_id is not None:
+            GLib.source_remove(self.poll_id)
+        self.poll_id = None
+        self.schedule()
+
+    def schedule(self):
+        secs = POLL_SECONDS if self.visible and not self.minimised() else HIDDEN_POLL_SECONDS
+        self.poll_id = GLib.timeout_add_seconds(secs, self.tick)
         self.refresh()
-        GLib.timeout_add_seconds(POLL_SECONDS, self.refresh)
-        GLib.timeout_add(500, self.update_preview_stats)
+
+    def tick(self):
+        self.poll_id = None
+        self.sync_preview()
+        self.schedule()
+        return False
+
+    def sync_preview(self):
+        want = self.visible and not self.minimised() and self.preview_row.get_active()
+        (self.preview.start if want else self.preview.stop)()
 
     # ---------- widgets ----------
 
+    def info_row(self, group, title):
+        row = Adw.ActionRow(title=title, subtitle="-", subtitle_selectable=False)
+        row.add_css_class("property")
+        group.add(row)
+        return row
+
     def combo(self, group, title, options, key):
-        row = Adw.ComboRow(title=title)
-        row.set_model(Gtk.StringList.new([label for _, label in options]))
-        row.options = options
-        row.key = key
+        row = Adw.ComboRow(title=title, model=Gtk.StringList.new([lbl for _, lbl in options]))
+        row.options, row.key = options, key
         row.connect("notify::selected", self.on_setting)
         group.add(row)
         return row
@@ -252,113 +336,175 @@ class PhoneCamWindow(Adw.ApplicationWindow):
         self.toast.add_toast(Adw.Toast(title=text, timeout=3))
         return False
 
-    def update_preview_stats(self):
+    def update_overlay(self):
+        if not self.visible or self.minimised():
+            return True
         if not self.preview_row.get_active():
             self.no_signal.set_label("Preview off")
             self.no_signal.set_visible(True)
-            self.preview_stats.set_label("")
-            return True
-        stats = self.preview.stats()
-        self.no_signal.set_visible(stats is None)
-        if stats is None:
-            if not pc.read_pid():
-                self.no_signal.set_label("Camera off")
-            elif not self.preview_ready:
-                self.no_signal.set_label("Preview needs one-time setup:\nrun ~/phonecam/install.sh")
-            else:
-                self.no_signal.set_label("No video")
-            self.preview_stats.set_label("")
+        elif self.preview.fps() is not None:
+            self.no_signal.set_visible(False)
         else:
-            fps, gap = stats
-            smooth = "smooth" if gap < 80 else ("some stutter" if gap < 200 else "stuttering")
-            self.preview_stats.set_label(f"{fps:.0f} fps · longest gap {gap:.0f} ms ({smooth})")
+            self.no_signal.set_visible(True)
+            self.no_signal.set_label("No video" if self.last_state.get("running") else "Camera off")
         return True
+
+    def set_pill(self, text, cls):
+        for c in ("pc-ok", "pc-warn", "pc-bad", "pc-idle"):
+            self.pill.remove_css_class(c)
+        self.pill.add_css_class(cls)
+        self.pill.set_label(text)
 
     # ---------- state sync ----------
 
     def refresh(self):
         threading.Thread(target=self._fetch, daemon=True).start()
-        return True
 
     def _fetch(self):
-        running = pc.read_pid() is not None
-        live, _ = http("GET", "/status") if running else (None, None)
-        devices = pc.list_devices()
-        GLib.idle_add(self._apply_state, running, live, pc.load_config(), devices)
+        live, err = http("GET", "/status" if self.is_v1 else "/v2/status")
+        if err == "404" and not self.is_v1:
+            self.is_v1 = True
+            live, err = http("GET", "/status")
+        running = live is not None or read_pid() is not None
+        devices = []
+        if self.visible:
+            try:
+                out = subprocess.run([osdeps.adb_path(), "devices"], capture_output=True,
+                                     text=True, timeout=5).stdout.splitlines()[1:]
+                devices = [l.split()[0] for l in out if l.strip().endswith("device")]
+            except (OSError, subprocess.SubprocessError, IndexError):
+                pass
+        GLib.idle_add(self._apply_state, running, live, pcfg.load_config(), devices)
 
     def _apply_state(self, running, live, cfg, devices):
         self.updating = True
-        state = dict(cfg)
-        if live:
-            state.update(live)
+        live = live or {}
+        v2 = live.get("api") == 2
+        st = dict(cfg)
+        st.update(live.get("settings", live))
+        self.last_state = {"running": running}
+        state = live.get("state", live.get("status", ""))
+        health = live.get("health") or {}
+        stream = live.get("stream") or {}
+        out = live.get("output") or {}
+        tr = live.get("transport") or {}
+        via = (tr.get("kind") or live.get("via") or "")
+        via_txt = {"usb": "USB", "wifi": "Wi-Fi"}.get(str(via).lower(), via)
 
         if not running:
-            title, sub, icon = "Stopped", "Phone camera is off", "camera-disabled-symbolic"
+            title, sub, pill = "Stopped", "Phone camera is off", ("Off", "pc-idle")
         elif not live:
-            title, sub, icon = "Starting…", "Waiting for PhoneCam", "content-loading-symbolic"
+            title, sub, pill = "Starting...", "Waiting for PhoneCam", ("Starting", "pc-warn")
+        elif state == "paused":
+            title, sub, pill = "Paused", "Video stopped for privacy", ("Paused", "pc-idle")
+        elif state == "waiting":
+            title, sub, pill = "Waiting for phone", "Plug in USB or turn on Wireless debugging", PILLS["down"]
+        elif state == "reconnecting":
+            title, sub, pill = "Reconnecting...", "Holding the last frame", PILLS["reconnecting"]
         else:
-            via = live.get("via")
-            via_txt = f" via {via}" if via else ""
-            hint = " · USB is smoother than Wi-Fi" if via == "Wi-Fi" else ""
-            title, sub, icon = {
-                "streaming": ("Camera on", f"Streaming to {cfg['device']}{via_txt}{hint}",
-                              "camera-web-symbolic"),
-                "paused": ("Paused", f"Video stopped{via_txt}", "media-playback-pause-symbolic"),
-                "waiting": ("Waiting for phone", "Plug in USB or turn on Wireless debugging",
-                            "phone-symbolic"),
-                "reconnecting": ("Reconnecting…", f"Connection dropped{via_txt}",
-                                 "view-refresh-symbolic"),
-            }.get(live["status"], (live["status"].capitalize(), "", "camera-web-symbolic"))
+            fs = out.get("frame_source")
+            pill = PILLS.get(health.get("status", "ok"), PILLS["ok"])
+            if fs == "hold":
+                pill = ("Holding", "pc-warn")
+            title = "Camera on" if state == "streaming" else state.capitalize()
+            sub = f"Streaming to {cfg['device']}" + (f" via {via_txt}" if via_txt else "")
+            if via_txt == "Wi-Fi":
+                sub += " (USB is smoother)"
         self.status_row.set_title(title)
         self.status_row.set_subtitle(sub)
-        self.status_icon.set_from_icon_name(icon)
+        self.set_pill(*pill)
 
         if not self.busy:
             self.power_btn.set_label("Stop camera" if running else "Start camera")
-            for cls in ("suggested-action", "destructive-action"):
-                self.power_btn.remove_css_class(cls)
+            for c in ("suggested-action", "destructive-action"):
+                self.power_btn.remove_css_class(c)
             self.power_btn.add_css_class("destructive-action" if running else "suggested-action")
             self.power_btn.set_sensitive(True)
-
-        self.preview_ready = bool(live and live.get("preview"))
         self.pause_row.set_sensitive(bool(live))
-        self.pause_row.set_active(bool(live and live.get("paused")))
+        self.pause_row.set_active(state == "paused" or bool(live.get("paused")))
 
-        cams = state.get("cameras") or []
+        # link
+        if v2 and running:
+            p95, p50 = health.get("latency_ms_p95"), health.get("latency_ms_p50")
+            self.delay_row.set_subtitle(
+                f"{p95:.0f} ms (p95), {p50:.0f} ms typical" if p95 is not None and p50 is not None else "-")
+            fo, fs_ = health.get("fps_out"), health.get("fps_src")
+            self.fps_row_info.set_subtitle(
+                f"{fs_:.0f} from phone, {fo:.0f} shown, {health.get('stalls_5s', 0)} stalls / 5 s"
+                if fo is not None and fs_ is not None else "-")
+            lvl = f"Level {stream.get('level', 0)}: {stream.get('size', '?')}, {stream.get('fps_target', '?')} fps, {stream.get('bitrate', '?')}"
+            if stream.get("cap_reason"):
+                lvl += f"\nLimited by {stream['cap_reason']} (cap level {stream.get('cap')})"
+            if stream.get("decoder"):
+                lvl += f"\nDecoder: {stream['decoder']}"
+            self.level_row.set_subtitle(lvl)
+            ph = live.get("phone") or {}
+            if ph.get("battery_pct") is not None:
+                txt = f"{ph['battery_pct']}%" + (" charging" if ph.get("charging") else "")
+                if ph.get("battery_temp_c") is not None:
+                    txt += f", {ph['battery_temp_c']:.1f} C"
+                txt += f", thermal: {ph.get('thermal_label', 'unknown')}"
+            else:
+                txt = "-"
+            self.phone_info.set_subtitle(txt)
+            reasons = [REASONS.get(r, r) for r in health.get("reasons", [])]
+            self.delay_row.set_tooltip_text("\n".join(reasons) or None)
+            self.set_events(health.get("events", []), reasons)
+        else:
+            for r in (self.delay_row, self.fps_row_info, self.level_row, self.phone_info):
+                r.set_subtitle("-")
+            self.set_events([], [])
+
+        # settings
+        auto = bool(st.get("adaptive", True))
+        self.auto_row.set_sensitive(not self.is_v1)
+        self.auto_row.set_active(auto)
+        for r in (self.res_row, self.fps_row, self.bitrate_row):
+            r.set_sensitive(not auto)
+        self.usb_row.set_active(bool(st.get("prefer_usb", True)))
+        cams = live.get("cameras") or cfg.get("cameras") or []
         ids = [c["id"] for c in cams]
         if ids != self.camera_ids:
             self.camera_ids = ids
             self.camera_row.set_model(Gtk.StringList.new(
-                [f"{c['label']} · up to {max(c['fps'])} fps" for c in cams]))
-        if state.get("camera") in ids:
-            self.camera_row.set_selected(ids.index(state["camera"]))
+                [f"{c.get('label', c['id'])}" for c in cams]))
+        if st.get("camera") in ids:
+            self.camera_row.set_selected(ids.index(st["camera"]))
         self.camera_row.set_subtitle("" if cams else "Start once with the phone connected to list cameras")
-
-        self.set_combo(self.res_row, state["res"])
-        self.set_combo(self.fps_row, int(state["fps"]))
-        self.set_combo(self.bitrate_row, state["bitrate"])
-
-        if devices:
-            self.phone_row.set_subtitle(", ".join(
-                f"{s} ({'USB' if usb else 'Wi-Fi'})" for s, usb in devices))
-        else:
-            self.phone_row.set_subtitle("Not connected")
+        self.set_combo(self.res_row, st["res"])
+        self.set_combo(self.fps_row, int(st["fps"]))
+        self.set_combo(self.bitrate_row, st["bitrate"])
+        self.phone_row.set_subtitle(", ".join(devices) if devices else "Not connected")
         if not self.wifi_row.has_focus() and self.wifi_row.get_text() != cfg.get("wifi", ""):
             self.wifi_row.set_text(cfg.get("wifi", ""))
-
         self.updating = False
         return False
+
+    def set_events(self, events, reasons):
+        evs = [e.get("msg") or e.get("code", "") for e in events][-8:][::-1]
+        sig = (tuple(evs), tuple(reasons))
+        if sig == self.event_sig:
+            return
+        self.event_sig = sig
+        for r in self.event_rows:
+            self.events.remove(r)
+        self.event_rows = []
+        for text in [*(f"Now: {r}" for r in reasons), *evs]:
+            row = Adw.ActionRow(title=text)
+            self.events.add_row(row)
+            self.event_rows.append(row)
+        self.events.set_subtitle((reasons[0] if reasons else evs[0]) if (reasons or evs) else "Nothing to report")
 
     # ---------- actions ----------
 
     def on_power(self, _btn):
-        running = pc.read_pid() is not None
+        running = read_pid() is not None
         self.busy = True
         self.power_btn.set_sensitive(False)
-        self.power_btn.set_label("Stopping…" if running else "Starting…")
+        self.power_btn.set_label("Stopping..." if running else "Starting...")
 
         def work():
-            subprocess.run([sys.executable, str(PHONECAM_PATH), "stop" if running else "toggle"],
+            subprocess.run(cli_command("stop" if running else "toggle"),
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             GLib.idle_add(done)
 
@@ -369,53 +515,67 @@ class PhoneCamWindow(Adw.ApplicationWindow):
 
         threading.Thread(target=work, daemon=True).start()
 
-    def send(self, changes):
-        """Apply live if running, otherwise save to config for next start."""
+    def send(self, changes, action=None):
+        """Apply live if the daemon runs, otherwise save to config for the next start."""
         def work():
             msg = None
-            if pc.read_pid():
-                _, err = http("POST", "/set", changes)
+            _, perr = http("GET", "/status" if self.is_v1 else "/v2/status")
+            if perr != "unreachable":
+                if action and not self.is_v1:
+                    _, err = http("POST", "/v2/action", {"action": action})
+                else:
+                    _, err = http("POST", "/set" if self.is_v1 else "/v2/set", changes)
                 if err:
                     msg = "PhoneCam isn't responding" if err == "unreachable" else err
             else:
-                cfg = pc.load_config()
+                cfg = pcfg.load_config()
                 cfg.update({k: v for k, v in changes.items() if k != "paused"})
-                pc.save_config(cfg)
+                pcfg.save_config(cfg)
             if msg:
                 GLib.idle_add(self.notify, msg)
             GLib.idle_add(lambda: (self.refresh(), False)[1])
 
         threading.Thread(target=work, daemon=True).start()
 
-    def on_setting(self, row, _pspec):
+    def on_setting(self, row, _p):
         if self.updating or row.get_selected() == Gtk.INVALID_LIST_POSITION:
             return
         self.send({row.key: row.options[row.get_selected()][0]})
 
-    def on_camera(self, row, _pspec):
+    def on_camera(self, row, _p):
         i = row.get_selected()
         if self.updating or i == Gtk.INVALID_LIST_POSITION or i >= len(self.camera_ids):
             return
         self.send({"camera": self.camera_ids[i]})
 
-    def on_pause(self, row, _pspec):
+    def on_pause(self, row, _p):
         if not self.updating:
-            self.send({"paused": row.get_active()})
+            on = row.get_active()
+            self.send({"paused": on}, action="pause" if on else "resume")
 
-    def on_preview_toggle(self, row, _pspec):
-        if row.get_active():
-            self.preview.start()
-        else:
-            self.preview.stop()
+    def on_auto(self, row, _p):
+        if not self.updating:
+            self.send({"adaptive": row.get_active()})
+
+    def on_bool(self, key, row):
+        if not self.updating:
+            self.send({key: row.get_active()})
 
     def on_wifi_apply(self, row):
         addr = row.get_text().strip()
-        cfg = pc.load_config()
+        cfg = pcfg.load_config()
         cfg["wifi"] = addr
-        pc.save_config(cfg)
+        pcfg.save_config(cfg)
 
         def work():
-            ok = bool(addr) and "connected to" in pc.adb("connect", addr, timeout=10)
+            ok = False
+            if addr:
+                try:
+                    out = subprocess.run([osdeps.adb_path(), "connect", addr], capture_output=True,
+                                         text=True, timeout=10).stdout
+                    ok = "connected to" in out
+                except (OSError, subprocess.SubprocessError):
+                    pass
             GLib.idle_add(self.notify, f"Connected to {addr}" if ok else
                           ("Saved" if not addr else f"Couldn't connect to {addr}"))
             GLib.idle_add(lambda: (self.refresh(), False)[1])
