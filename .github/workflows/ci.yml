@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUFF_VERSION: "0.8.4"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  lint:
+    name: Lint + compile (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Compile extensionless scripts
+        run: |
+          python - phonecam phonecam-gui <<'EOF'
+          import sys, pathlib
+          for f in sys.argv[1:]:
+              p = pathlib.Path(f)
+              if p.exists():
+                  compile(p.read_text(encoding="utf-8"), f, "exec")
+                  print("ok", f)
+          EOF
+      - name: compileall
+        run: |
+          dirs=""
+          for d in phonecam_core tests; do [ -d "$d" ] && dirs="$dirs $d"; done
+          if [ -n "$dirs" ]; then python -m compileall -q $dirs; else echo "nothing to compile yet"; fi
+      - name: Ruff (errors only)
+        run: |
+          pip install --disable-pip-version-check -q "ruff==${RUFF_VERSION}"
+          ruff check --no-cache --target-version py313 --select E9,F63,F7,F82 .
+
+  test-linux:
+    name: Tests (Debian 13, GStreamer)
+    runs-on: ubuntu-latest
+    needs: lint
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system deps
+        if: hashFiles('tests/**/*.py') != ''
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            python3 python3-gi python3-gi-cairo \
+            gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-tools \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+            gstreamer1.0-plugins-ugly gstreamer1.0-libav \
+            gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth
+      - name: Run unit tests (headless)
+        if: hashFiles('tests/**/*.py') != ''
+        env:
+          GST_DEBUG: "1"
+          PHONECAM_CI: "1"
+        run: xvfb-run -a python3 -m unittest discover -s tests -v
+      - name: No tests yet
+        if: hashFiles('tests/**/*.py') == ''
+        run: echo "::notice::tests/ not present yet; skipping"
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Ensure SDK packages
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$ANDROID_HOME/build-tools/34.0.0/d8" ] || [ ! -f "$ANDROID_HOME/platforms/android-34/android.jar" ]; then
+            yes | "$SDKM" --licenses >/dev/null || true
+            "$SDKM" --install "build-tools;34.0.0" "platforms;android-34"
+          fi
+      - name: Build APK
+        run: bash android/build.sh
+      - name: Verify APK
+        run: |
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs android/build/PhoneCamRemote.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging android/build/PhoneCamRemote.apk | head -5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneCamRemote-debug-apk
+          path: android/build/PhoneCamRemote.apk
+          retention-days: 14
+
+  windows:
+    name: Windows (import + script analysis)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: compileall
+        if: hashFiles('phonecam_core/**/*.py') != ''
+        run: python -m compileall -q phonecam_core
+      - name: Import every module (no Windows-only pip deps installed)
+        if: hashFiles('phonecam_core/**/*.py') != ''
+        shell: python
+        run: |
+          import importlib, os, pkgutil, sys, traceback
+          sys.path.insert(0, os.getcwd())  # shell: python runs a temp file elsewhere
+          import phonecam_core
+          failed = []
+          for m in pkgutil.walk_packages(phonecam_core.__path__, "phonecam_core."):
+              try:
+                  importlib.import_module(m.name)
+                  print("ok  ", m.name)
+              except Exception:
+                  failed.append(m.name)
+                  traceback.print_exc()
+          sys.exit(1 if failed else 0)
+      - name: Platform-neutral tests (non-blocking until the suite is Windows-aware)
+        if: hashFiles('tests/**/*.py') != ''
+        continue-on-error: true
+        run: python -m unittest discover -s tests -v
+      - name: PSScriptAnalyzer
+        if: hashFiles('install.ps1') != ''
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) {
+            Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          }
+          $r = Invoke-ScriptAnalyzer -Path install.ps1 -Severity Warning,Error
+          $r | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+          if ($r | Where-Object Severity -eq 'Error') { exit 1 }
