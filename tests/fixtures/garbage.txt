@@ -1,0 +1,4 @@
+Can't find service: thermalservice
+level: abc
+temperature: --
+???: 12

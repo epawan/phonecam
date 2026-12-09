@@ -1,0 +1,12 @@
+IsStatusOverride: false
+ThermalEventListeners:
+	callbacks: 1
+	killed: false
+	last cookie: 
+Thermal Status: 2
+Cached temperatures:
+	Temperature{mValue=39.5, mType=0, mName=cpu0, mStatus=0}
+	Temperature{mValue=41.2, mType=3, mName=skin, mStatus=1}
+	Temperature{mValue=33.0, mType=2, mName=battery, mStatus=0}
+	Temperature{mValue=300.0, mType=0, mName=bogus, mStatus=0}
+HAL Ready: true

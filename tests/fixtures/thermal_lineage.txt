@@ -1,0 +1,2 @@
+Thermal Status: 0
+HAL Ready: false

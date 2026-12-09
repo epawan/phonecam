@@ -1,0 +1,7 @@
+Current Battery Service state:
+  AC powered: false
+  USB powered: false
+  Wireless powered: false
+  status: 3
+  level: 17
+  temperature: 301
