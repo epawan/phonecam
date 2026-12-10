@@ -806,7 +806,11 @@ def _r(v):
 
 def _fault(self, body):
     """/v2/debug/fault (only reachable with --source fake)."""
-    kind, ms = body.get("kind"), int(body.get("ms", 1500) or 0)
+    kind = body.get("kind")
+    try:
+        ms = int(body.get("ms", 1500) or 0)
+    except (TypeError, ValueError):
+        return False, "ms must be an integer"
     fa = getattr(self.source, "adb", None)
     if fa is None:
         return False, "not a fake source"
