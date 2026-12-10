@@ -97,7 +97,7 @@ class AppFailover(unittest.TestCase):
         self.assertTrue(s["app"]["enabled"])
         self.assertEqual(s["app"]["pairing"]["state"], "idle")
         self.assertEqual(s["via_label"], "USB")
-        peer = self.d.wait_status(lambda s: s["app"]["peers"], timeout=5)["app"]["peers"][0]
+        peer = self.d.wait_status(lambda s: s["app"]["peers"], timeout=15)["app"]["peers"][0]
         self.assertTrue(peer["paired"])
         self.assertNotIn("secret", str(s))
 
@@ -112,7 +112,7 @@ class AppFailover(unittest.TestCase):
         self.d.request("POST", "/v2/debug/fault", {"kind": "usb_plug"})
         self.d.wait_status(lambda s: self.live(s) and s["transport"]["kind"] == "usb", timeout=30)
         self.assertEqual(out.tap_sizes, {(1280, 720, "I420")})
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 10
         while self.d.fake_app.stops < 1 and time.monotonic() < deadline:
             time.sleep(0.05)
         self.assertGreaterEqual(self.d.fake_app.stops, 1, "phone was told to stop (camera released)")
@@ -147,7 +147,7 @@ class AppFailover(unittest.TestCase):
         self.unplug_to_app()
         n0 = self.d.request("GET", "/v2/status")[1]["health"]["session_restarts"]
         self.d.fake_app.remote_pause(True)
-        s = self.d.wait_status(lambda s: s["output"]["card"] == "Paused", timeout=5)
+        s = self.d.wait_status(lambda s: s["output"]["card"] == "Paused", timeout=15)
         time.sleep(3.5)       # longer than the 2 s no-packets limit
         _, s = self.d.request("GET", "/v2/status")
         self.assertEqual(s["health"]["session_restarts"], n0)

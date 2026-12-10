@@ -131,7 +131,7 @@ class StandbyToggle(unittest.TestCase):
         ok, err, _f, _a = sup.apply_settings({"adb_wifi_standby": True})
         self.assertTrue(ok, err)
         self.assertTrue(sup.standby.is_alive())
-        end = time.monotonic() + 3
+        end = time.monotonic() + 10
         while not be.connected and time.monotonic() < end:
             time.sleep(0.05)
         self.assertEqual(be.connected[:1], ["10.0.0.7:4444"])

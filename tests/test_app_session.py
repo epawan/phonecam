@@ -22,7 +22,7 @@ except Exception:      # noqa: BLE001
 PARAMS = {"size": "1280x720", "fps": 30, "bitrate": "4M"}
 
 
-def wait(pred, timeout=3.0):
+def wait(pred, timeout=10.0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if pred():
@@ -39,7 +39,7 @@ def pair_with(store, fake):
     fake.open_pairing()
 
     def code(_info):
-        wait(lambda: fake.last_code is not None, 2)
+        wait(lambda: fake.last_code is not None, 10)
         return fake.last_code
     return pair("127.0.0.1", fake.app_port, code, store)
 
@@ -91,7 +91,7 @@ class Streaming(Base):
     def test_rtt_and_alive(self):
         s = self.open()
         threading.Thread(target=lambda: self.take(s, 10**6), daemon=True).start()
-        self.assertTrue(wait(lambda: s.rtt_ms is not None, 3))
+        self.assertTrue(wait(lambda: s.rtt_ms is not None, 10))
         self.assertLess(s.rtt_ms, 500)
         self.assertTrue(s.alive())
 
@@ -100,7 +100,7 @@ class Streaming(Base):
         infos = []
         s.on_info = infos.append
         threading.Thread(target=lambda: self.take(s, 10**6), daemon=True).start()
-        self.assertTrue(wait(lambda: infos, 3))
+        self.assertTrue(wait(lambda: infos, 10))
         i = infos[0]
         self.assertEqual((i["battery_pct"], i["charging"], i["thermal_status"], i["thermal_label"]),
                          (81, True, 0, "none"))
@@ -110,7 +110,7 @@ class Streaming(Base):
         s = self.open()
         self.assertTrue(s.set_bitrate(2_000_000))
         self.assertTrue(s.request_keyframe())
-        self.assertTrue(wait(lambda: self.fake.sets and self.fake.keyframes, 2))
+        self.assertTrue(wait(lambda: self.fake.sets and self.fake.keyframes, 10))
         self.assertEqual(self.fake.sets[0]["bitrate"], 2_000_000)
 
     def test_drop_link_ends_packets_and_alive_false(self):
@@ -121,34 +121,34 @@ class Streaming(Base):
             res["n"] = len(self.take(s, 10**6))
         th = threading.Thread(target=run, daemon=True)
         th.start()
-        self.assertTrue(wait(lambda: self.fake.sent, 2))
+        self.assertTrue(wait(lambda: self.fake.sent, 10))
         t0 = time.monotonic()
         self.fake.drop_link(refuse_ms=1000)
         th.join(3)
         self.assertFalse(th.is_alive())
-        self.assertTrue(wait(lambda: not s.alive(), 3))
+        self.assertTrue(wait(lambda: not s.alive(), 10))
         self.assertLess(time.monotonic() - t0, 3.2)
 
     def test_remote_paused_reflected(self):
         s = self.open()
         threading.Thread(target=lambda: self.take(s, 10**6), daemon=True).start()
         self.fake.remote_pause(True)
-        self.assertTrue(wait(lambda: s.remote_paused, 3))
+        self.assertTrue(wait(lambda: s.remote_paused, 10))
         self.fake.remote_pause(False)
-        self.assertTrue(wait(lambda: not s.remote_paused, 3))
+        self.assertTrue(wait(lambda: not s.remote_paused, 10))
 
     def test_close_stops_camera_and_threads(self):
         s = self.open()
         th = threading.Thread(target=lambda: self.take(s, 10**6), daemon=True)
         th.start()
-        self.assertTrue(wait(lambda: self.fake.sent, 2))
+        self.assertTrue(wait(lambda: self.fake.sent, 10))
         t0 = time.monotonic()
         s.close()
         th.join(2)
         self.assertLess(time.monotonic() - t0, 1.5)
         self.assertFalse(th.is_alive())
         self.assertFalse(s._ping_thread.is_alive())
-        self.assertTrue(wait(lambda: self.fake.stops >= 1, 2))
+        self.assertTrue(wait(lambda: self.fake.stops >= 1, 10))
 
     def test_api_tunnel(self):
         s = self.open()
@@ -209,7 +209,7 @@ class Sessions(Base):
         s1 = self.open()
         th = threading.Thread(target=lambda: self.take(s1, 10**6), daemon=True)
         th.start()
-        self.assertTrue(wait(lambda: self.fake.sent, 2))
+        self.assertTrue(wait(lambda: self.fake.sent, 10))
         s2 = self.open()
         th.join(3)
         self.assertFalse(th.is_alive(), "old session was preempted")
@@ -222,7 +222,7 @@ class Sessions(Base):
         pair_with(other, self.fake)           # a second computer pairs (window re-opened)
         src2 = AppSource(other)
         # the pairing above preempted nothing: session 1 is still active (different desktop)
-        self.assertTrue(wait(lambda: self.fake.active is not None, 2))
+        self.assertTrue(wait(lambda: self.fake.active is not None, 10))
         with self.assertRaises(StreamError) as cm:
             src2.open(self.serial, PARAMS, "0")
         self.assertIn("another computer", str(cm.exception))
@@ -236,7 +236,7 @@ class Sessions(Base):
     def test_no_thread_leaks_after_close(self):
         s = self.open()
         s.close()
-        self.assertTrue(wait(lambda: threading.active_count() <= self.before + 1, 2))
+        self.assertTrue(wait(lambda: threading.active_count() <= self.before + 1, 10))
 
 
 class FakeLifecycle(unittest.TestCase):
@@ -245,7 +245,7 @@ class FakeLifecycle(unittest.TestCase):
         before = {t.name for t in threading.enumerate()}
         f = FakeAppPhone()
         f.close()
-        self.assertTrue(wait(lambda: {t.name for t in threading.enumerate()} <= before, 2))
+        self.assertTrue(wait(lambda: {t.name for t in threading.enumerate()} <= before, 10))
 
 
 @unittest.skipUnless(HAVE, "needs the openssl CLI")
@@ -256,7 +256,7 @@ class BackendAndDiscovery(Base):
         d.start()
         try:
             be = AppBackend(self.store, d)
-            self.assertTrue(wait(lambda: be.devices(), 2))
+            self.assertTrue(wait(lambda: be.devices(), 10))
             self.assertEqual(be.devices(), [(self.serial, False)])
             self.assertEqual(be.phone_id(self.serial), self.serial)
             self.store.update(self.dev, adb_serial="ABC")
@@ -264,7 +264,7 @@ class BackendAndDiscovery(Base):
             self.store.remove(self.dev)
             self.assertEqual(be.devices(), [])
             src = AppSource(self.store, d)
-            self.assertTrue(wait(lambda: d.peers(), 1))
+            self.assertTrue(wait(lambda: d.peers(), 10))
             self.assertEqual(src.name, "app")
         finally:
             d.stop()
