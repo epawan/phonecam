@@ -1,0 +1,21 @@
+Package: phonecam
+Architecture: all
+Version: 0.3.0
+Priority: optional
+Section: video
+Maintainer: PhoneCam maintainers <noreply@users.noreply.github.com>
+Installed-Size: 1220
+Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, adb, v4l2loopback-dkms | v4l2loopback-modules
+Recommends: libnotify-bin, v4l2loopback-utils
+Filename: pool/main/p/phonecam/phonecam_0.3.0_all.deb
+Size: 813190
+MD5sum: 639f3b04bad264f20268502b4f23834e
+SHA1: 3db550b6300099741bd2abc3004376ff4f9167a8
+SHA256: e81fe00473cd042128bfcb5502ae7f30353585be3e67f309d35dc2f2f8907902
+SHA512: f1f668df151da085334062ecdcdd150883a0a9ba974abbe9ffb5ca5e634fdd8f299eaf40828a57b19d2d4c17331990ea4eaf8ed72c550505f326a60fdaac35a3
+Homepage: https://github.com/epawan/phonecam
+Description: Use an Android phone as a webcam
+ PhoneCam streams the phone camera over USB (or Wi-Fi, with automatic failover)
+ into a v4l2loopback virtual camera that Meet, Zoom and other apps can use.
+ Includes the daemon, a GTK4 window and the pinned scrcpy-server 5.0.1.
+

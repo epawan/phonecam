@@ -1,0 +1,20 @@
+Architectures: all
+Codename: stable
+Components: main
+Date: Thu, 10 Dec 2026 10:19:52 +0000
+Description: PhoneCam package repository
+Label: PhoneCam
+Origin: PhoneCam
+Suite: stable
+MD5Sum:
+ 80cb5b266a4f280cd6d2057a7a929e89             1172 main/binary-all/Packages
+ f5360b53dfe254c4efb87e9bd7417fe2              733 main/binary-all/Packages.gz
+SHA1:
+ d385f66103208cb0335829417e5e5a50f2931d6c             1172 main/binary-all/Packages
+ da53a601514b9bc54b6ecb7cfd66c44e8cf15128              733 main/binary-all/Packages.gz
+SHA256:
+ c315d03f7c488d0733e9d3b14789e5125dcd1acd1e2a507135e819c1673ed879             1172 main/binary-all/Packages
+ 2395c1f60e95038b9f4ff3b45218a51bbdb81775acb7eb14ac876dbf4e6b501c              733 main/binary-all/Packages.gz
+SHA512:
+ e59880eb258046be0cba1fca5e3c79c635300066cfed41de3ebee7695524deae7bd1b9f0344f6c990ceb9d8fce4e6f7fa26c8090e9439198ae9a5a85560d328c             1172 main/binary-all/Packages
+ 583389468ec993d89c594c1b14cd5ed3fa5b1b4c65fccb83c1b24e50181355e9a7936f8dfc4a520aff28dd249604f2fff075c567a3b09884aa912aff4a07edc5              733 main/binary-all/Packages.gz

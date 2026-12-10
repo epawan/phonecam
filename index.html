@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PhoneCam package repositories</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}
+pre{background:#f3f3f5;padding:.8rem;border-radius:8px;overflow:auto}code{font-size:.95em}</style></head><body>
+<h1>PhoneCam</h1>
+<p>Use your Android phone as a webcam over USB or Wi-Fi. The APT and DNF repositories,
+AUR package, and winget manifests are coming with the first tagged release.
+Use these commands once the corresponding package is published.
+<a href="https://github.com/epawan/phonecam">Source installers and releases on GitHub</a>.</p>
+<h2>Debian and Ubuntu (APT)</h2>
+<pre>sudo install -d /etc/apt/keyrings
+curl -fsSL https://epawan.github.io/phonecam/key.gpg | sudo tee /etc/apt/keyrings/phonecam.gpg &gt;/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/phonecam.gpg] https://epawan.github.io/phonecam/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/phonecam.list
+sudo apt update &amp;&amp; sudo apt install phonecam</pre>
+<h2>Fedora (DNF)</h2>
+<p>Enable <a href="https://rpmfusion.org/Configuration">RPM Fusion Free</a> for <code>gstreamer1-plugin-libav</code>
+and the <code>v4l2loopback</code> module provided by <code>akmod-v4l2loopback</code>.</p>
+<pre>sudo curl -fsSL -o /etc/yum.repos.d/phonecam.repo https://epawan.github.io/phonecam/phonecam.repo
+sudo dnf install phonecam akmod-v4l2loopback</pre>
+<h2>Arch Linux (AUR)</h2><pre>yay -S phonecam</pre>
+<h2>Windows (winget)</h2><pre>winget install epawan.PhoneCam</pre>
+<p>Windows requires <a href="https://obsproject.com">OBS Studio</a> for OBS Virtual Camera.
+Windows support is new and has yet to be tested on real hardware. The winget listing
+requires manifest acceptance. The first release will also include a Windows x64 zip.</p>
+<p>The signing key is available as <a href="key.gpg">key.gpg</a> (binary) and <a href="key.asc">key.asc</a> (armored).</p>
+</body></html>
