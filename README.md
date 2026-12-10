@@ -31,7 +31,7 @@ open while it switches between USB and Wi-Fi, changes quality, or recovers from 
 Linux is the primary, tested platform. Windows support is new in 0.2.0 and has yet to be tested
 on real hardware.
 
-> **Status:** version 0.2.0, preparing for the first tagged release. See
+> **Status:** [0.2.0-rc.1](https://github.com/epawan/phonecam/releases) is available as a pre-release. See
 > [Project status](#project-status).
 
 ## Features
@@ -94,14 +94,15 @@ life of the process, so stream restarts behind it are invisible to the video app
 
 ## Installation
 
-> **Coming with the first tagged release:** the APT and DNF repositories (hosted on GitHub
-> Pages), the AUR package, the winget package, and prebuilt downloads on
-> [GitHub Releases](https://github.com/epawan/phonecam/releases). Until then, install
-> [from source](#from-source).
+> **Available now** on [GitHub Releases](https://github.com/epawan/phonecam/releases) (pre-release 0.2.0-rc.1): the `.deb`, `.rpm`,
+> Windows zip, Linux tarball, and Android APK.
+> **Coming with the stable 0.2.0 release:** the APT and DNF repositories (hosted on GitHub
+> Pages), the AUR package, and the winget package.
 
 ### Debian and Ubuntu
 
-*Available after the first tagged release.* Add the
+*The APT repository opens with the stable 0.2.0 release.* Until then, install the `.deb` from
+[GitHub Releases](https://github.com/epawan/phonecam/releases) with `sudo apt install ./phonecam_*_all.deb`. Once it is live, add the
 [APT repository](https://epawan.github.io/phonecam/) and install the `phonecam` package:
 
 ```sh
@@ -118,7 +119,8 @@ Alternatively, download the `.deb` from GitHub Releases and run
 
 ### Fedora
 
-*Available after the first tagged release.* Enable
+*The DNF repository opens with the stable 0.2.0 release; the `.rpm` is on
+[GitHub Releases](https://github.com/epawan/phonecam/releases) now.* Enable
 [RPM Fusion Free](https://rpmfusion.org/Configuration) first; it provides
 `gstreamer1-plugin-libav` and the `v4l2loopback` kernel module. Then run:
 
@@ -129,7 +131,7 @@ sudo dnf install phonecam akmod-v4l2loopback
 
 ### Arch Linux
 
-*Available after the first tagged release.*
+*The AUR package arrives with the stable 0.2.0 release.*
 
 ```sh
 yay -S phonecam
@@ -142,9 +144,9 @@ yay -S phonecam
 1. Install [OBS Studio](https://obsproject.com/) 30 or later. Open it, click
    **Start Virtual Camera** once to register the camera, then close OBS.
 2. Install PhoneCam using one of these options:
-   - **Zip** (*after the first tagged release*): download `PhoneCam-0.2.0-windows-x64.zip` from
-     GitHub Releases, extract it, and run `PhoneCam.exe`.
-   - **winget** (*after the first tagged release and manifest acceptance*):
+   - **Zip**: download `PhoneCam-<version>-windows-x64.zip` from
+     [GitHub Releases](https://github.com/epawan/phonecam/releases), extract it, and run `PhoneCam.exe`.
+   - **winget** (*after the stable 0.2.0 release and manifest acceptance*):
      `winget install epawan.PhoneCam`, then `phonecam start --open-ui`.
    - **From source**: see below.
 
@@ -182,8 +184,8 @@ in `%LOCALAPPDATA%\PhoneCam`, and adds a **PhoneCam** Start menu shortcut.
 
 ### Android remote (optional)
 
-After the first tagged release, download the `PhoneCamRemote` APK from GitHub Releases and
-install it with the phone connected:
+Download the `PhoneCamRemote` APK from [GitHub Releases](https://github.com/epawan/phonecam/releases) and install it with the phone
+connected:
 
 ```sh
 adb install -r PhoneCamRemote-v<version>.apk
@@ -296,14 +298,14 @@ directory.
 
 ## Project status
 
-PhoneCam 0.2.0 is preparing for its first tagged release.
+PhoneCam 0.2.0-rc.1 is a pre-release for testing. The stable 0.2.0 release follows real-device testing.
 
 | Area | Status |
 | --- | --- |
 | Linux | Primary platform. Automated tests run against a simulated phone; real-device testing of the 0.2 core is in progress. |
 | Windows | New in 0.2.0. CI checks imports and installer syntax, and the release build smoke-tests the CLI. Real-hardware testing is pending. |
 | Android remote | Optional. Built in CI. |
-| Packages | APT, DNF, AUR, and winget arrive with the first tagged release. |
+| Packages | `.deb`, `.rpm`, Windows zip and APK on GitHub Releases. APT, DNF, AUR, and winget arrive with the stable 0.2.0 release. |
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
