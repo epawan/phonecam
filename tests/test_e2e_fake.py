@@ -33,10 +33,12 @@ class EndToEnd(unittest.TestCase):
 
     def test_drop_link_keeps_output_alive_and_caps_constant(self):
         before = self.out()
+        n0 = self.d.request("GET", "/v2/status")[1]["health"]["session_restarts"]
         code, _ = self.d.request("POST", "/v2/debug/fault", {"kind": "drop_link", "ms": 800})
         self.assertEqual(code, 200)
-        self.d.wait_status(lambda s: s["output"]["frame_source"] != "live" or s["state"] == "reconnecting", timeout=5)
-        s = self.d.wait_status(self.live, timeout=20)
+        # Wait on the restart counter, not the brief "reconnecting" state: a fast runner can recover
+        # between two status polls, so the transient state is easy to miss (flaky in CI).
+        s = self.d.wait_status(lambda s: self.live(s) and s["health"]["session_restarts"] > n0, timeout=25)
         self.assertIs(self.out(), before, "output object was replaced")
         self.assertEqual(s["output"]["restarts"], 0)
         self.assertEqual(self.out().tap_sizes, {(1280, 720, "I420")})
