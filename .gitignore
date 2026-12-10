@@ -1,8 +1,62 @@
-__pycache__/
-*.pyc
-android/build/
-# signing keys stay local, never in git
-*.keystore
+# ── Secrets: NEVER commit ─────────────────────────────────────────────
+# Release signing key + passwords live in secrets/ (local only).
+secrets/
 *.jks
-target/
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.env
+.env*
+!.env.example
+!packaging/versions.env
+secrets.env
+keystore.properties
+local.properties
+
+# ── Python ────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
 dist/
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# ── Android (no-Gradle build) ─────────────────────────────────────────
+android/build/
+*.apk
+*.aab
+*.idsig
+*.dex
+*.class
+
+# ── Release packaging ────────────────────────────────────────────────
+release/
+*.tar.gz
+*.zip
+
+# ── Logs, runtime, temp ──────────────────────────────────────────────
+*.log
+*.sock
+*.pid
+*.tmp
+*.swp
+*~
+
+# ── Editors / OS ─────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/

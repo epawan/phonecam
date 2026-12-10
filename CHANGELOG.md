@@ -51,3 +51,4 @@ Prepared for the first tagged release.
 
 [Unreleased]: https://github.com/epawan/phonecam/commits/main
 [0.1.0]: https://github.com/epawan/phonecam/commits/main
+[0.2.0]: https://github.com/epawan/phonecam/releases/tag/v0.2.0
