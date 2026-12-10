@@ -5,10 +5,10 @@ set -euo pipefail
 SITE="${1:?site dir}"; RPMS="${2:?rpm dir}"; KEY="${3:?key id}"
 R="$SITE/rpm"; mkdir -p "$R"
 cp "$RPMS"/*.rpm "$R/"
-GPGCMD="--batch --yes --pinentry-mode loopback --no-armor"
+GPGCMD="--batch --yes --pinentry-mode loopback"
 [ -n "${GPG_PASSPHRASE_FILE:-}" ] && GPGCMD="$GPGCMD --passphrase-file $GPG_PASSPHRASE_FILE"
 for f in "$R"/*.rpm; do
-  rpmsign --define "_gpg_name $KEY" --define "__gpg_sign_cmd %{__gpg} $GPGCMD --no-verbose --no-secmem-warning -u \"%{_gpg_name}\" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}" --addsign "$f"
+  rpmsign --define "_gpg_name $KEY" --define "_gpg_digest_algo sha256" --define "_gpg_sign_cmd_extra_args $GPGCMD" --addsign "$f"
 done
 createrepo_c --update "$R"
 rm -f "$R/repodata/repomd.xml.asc"
