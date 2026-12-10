@@ -3,6 +3,7 @@
 # usage: build-apt.sh SITE_DIR DEB_DIR GPG_KEY_ID      (GNUPGHOME must hold the signing key; optional GPG_PASSPHRASE_FILE)
 set -euo pipefail
 SITE="${1:?site dir}"; DEBS="${2:?deb dir}"; KEY="${3:?key id}"
+mkdir -p "$SITE"; SITE="$(cd "$SITE" && pwd)"
 POOL="$SITE/apt/pool/main/p/phonecam"; DIST="$SITE/apt/dists/stable"
 mkdir -p "$POOL" "$DIST/main/binary-all"
 cp "$DEBS"/*.deb "$POOL/"
