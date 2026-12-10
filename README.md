@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="assets/banner.gif" alt="PhoneCam: your Android phone as a webcam, USB or Wi-Fi" width="100%">
+<img src="assets/banner.gif" alt="PhoneCam: your Android phone as a webcam over Wi-Fi" width="100%">
 
 <img src="assets/phonecam.svg" alt="PhoneCam logo" width="96" height="96">
 
 # PhoneCam
 
-**Use your Android phone as a webcam over USB or Wi-Fi.**
+**Use your Android phone as a webcam over Wi-Fi.**
 
 [![CI](https://github.com/epawan/phonecam/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/epawan/phonecam/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -27,11 +27,11 @@
 ---
 
 PhoneCam streams your Android phone's camera to a virtual camera on your computer, so you can
-select it in any app that accepts a webcam. Over USB it uses `scrcpy-server` through ADB. Over
-Wi-Fi the PhoneCam Android app streams the camera itself, with no Developer options and no
-pairing cable: you match a number shown on the phone and the computer once, and the video is
-encrypted. The virtual camera stays open while PhoneCam switches between USB and Wi-Fi, changes
-quality, rotates the picture, or recovers from a dropped link. Linux is the primary, tested
+select it in any app that accepts a webcam. The PhoneCam Android app streams the camera over
+Wi-Fi, with no Developer options and no cable: you match a number shown on the phone and the
+computer once, and the video is encrypted. The virtual camera stays open while PhoneCam changes
+quality, rotates the picture, or recovers from a dropped link. USB through ADB is experimental.
+Linux is the primary, tested
 platform; Windows is new and has yet to be tested on real hardware. See
 [docs/DESIGN.md](docs/DESIGN.md) for the design.
 
@@ -58,9 +58,6 @@ Installation steps for each platform are under [Installation](#installation).
 - **Wi-Fi without Developer options.** Install the PhoneCam app, tap **Start Wi-Fi camera**, and
   pair once by matching a number on the phone and the computer. Video is encrypted and only a
   paired computer can view it.
-- **USB and Wi-Fi failover.** If the cable is unplugged, PhoneCam continues over Wi-Fi and
-  returns to USB when it is reconnected. The virtual camera stays available to your video app;
-  during a switch it shows a held frame or a reconnecting screen.
 - **Rotation.** Rotate the picture 0, 90, 180 or 270 degrees, live, from the desktop app, web UI
   or phone.
 - **Preview on the phone.** Optional live preview in the app while streaming over Wi-Fi, and a
@@ -78,7 +75,7 @@ Installation steps for each platform are under [Installation](#installation).
 
 | Platform | Requirements |
 | --- | --- |
-| **Android** | A phone that supports scrcpy camera capture, with USB debugging for USB. Wi-Fi through the PhoneCam app needs no Developer options. The PhoneCam app requires Android 8.0 (API level 26) or later. |
+| **Android** | Android 8.0 (API level 26) or later with the PhoneCam app. Wi-Fi needs no Developer options. Experimental USB mode needs USB debugging and a phone that supports scrcpy camera capture. |
 | **Linux** | Python 3.11 or later, ADB, GStreamer with PyGObject and H.264 decoding (`gstreamer1.0-libav`), and `v4l2loopback` for your running kernel. The desktop app uses GTK 4 and libadwaita. |
 | **Windows** | Windows x64. No OBS needed: the PhoneCam virtual camera is bundled (one permission prompt on first start). The zip bundles the runtime, ADB, and `scrcpy-server`. The source installer requires PowerShell 5.1 or later and Python 3.12 or later with the `py` launcher. |
 
@@ -186,23 +183,22 @@ To build it from source, see the Android remote section of [CONTRIBUTING.md](CON
 
 ## Quick start
 
-1. **Enable Developer options** on the phone: open **Settings > About phone** and tap
-   **Build number** seven times. The exact menu path varies by manufacturer.
-2. **Connect over USB:** turn on **USB debugging**, connect the cable, and accept the debugging
-   prompt on the phone. `adb devices` should list the phone as `device`.
-3. **Optional, for Wi-Fi without Developer options:** install the PhoneCam app
-   ([Android remote](#android-app)), put the phone and computer on the same
-   network (not a guest network), open the app, tap **Start Wi-Fi camera**, then **Pair new
-   computer** and run `phonecam pair` (or press **Pair** in the app or web UI). Confirm that the number on the
-   computer matches the one on the phone, then tap **Allow** (a 6-digit code is the fallback). See [Wi-Fi pairing](docs/USAGE.md#wi-fi-with-the-phonecam-app).
-   The older route, **Wireless debugging** with `adb pair` / `adb connect`, still works. Turn on
-   **Wi-Fi via Wireless debugging (adb) standby** (off by default) to keep it warm during USB use.
-4. **Start PhoneCam:**
+1. **Install** PhoneCam on the computer and the [PhoneCam app](#android-app) on the phone, and
+   put both on the same Wi-Fi network (not a guest network).
+2. **Start PhoneCam:**
    - Linux: open **PhoneCam** from the app menu and select **Start camera**, or run
      `phonecam start`.
    - Windows: open **PhoneCam** from the Start menu, or run `PhoneCam.exe` from the zip.
+3. **Open the app on the phone** and tap **Start Wi-Fi camera**.
+4. **Connect the phone:** select **Connect phone** in the desktop app or web UI (or run
+   `phonecam pair`). Confirm that the number on the computer matches the one on the phone, then
+   tap **Allow** (a 6-digit code is the fallback). See
+   [Wi-Fi pairing](docs/USAGE.md#wi-fi-with-the-phonecam-app).
 5. **Select the camera** in your video app: **Phone Camera** on Linux, **PhoneCam** on
    Windows (or **OBS Virtual Camera** if you use OBS instead).
+
+*Experimental: USB via adb (Developer options and USB debugging required).* This route, and adb
+Wireless debugging, are less tested than the app over Wi-Fi; see [docs/USAGE.md](docs/USAGE.md).
 
 ## Usage
 
@@ -244,9 +240,10 @@ To edit the settings file or use environment variables, see [Configuration](docs
 ## Troubleshooting
 
 **The phone is not detected.**
-Run `adb devices`. The phone must be in the `device` state. If it shows `unauthorized`,
-reconnect the cable and accept the prompt on the phone. For Wi-Fi, check pairing and reconnect
-with the address on the Wireless debugging screen.
+Check that the phone and computer are on the same network (not a guest network), that the app
+shows the Wi-Fi camera as started, and that the phone is paired (`phonecam phones`).
+*Experimental USB via adb:* run `adb devices`; the phone must be in the `device` state. If it
+shows `unauthorized`, reconnect the cable and accept the prompt on the phone.
 
 **The video app does not list the camera (Linux).**
 Make sure `v4l2loopback` is installed for your running kernel, then run
@@ -262,7 +259,7 @@ not possible, install OBS Studio 30+ and click Start Virtual Camera once, then c
 Close any app on the phone that is using the camera, then try again.
 
 **Video lags over Wi-Fi.**
-Prefer USB where possible. Over Wi-Fi, keep adaptive quality on.
+Keep adaptive quality on, and use a strong Wi-Fi signal.
 
 **The picture is dark or the frame rate is low.**
 Health reports `low_light` when the camera delivers fewer frames than requested. Add light or
@@ -277,8 +274,9 @@ directory.
 
 ## Security and privacy
 
-- Video stays on your computer. The stream goes from the phone to your computer over ADB
-  (USB or your local network); PhoneCam has no cloud service or account.
+- Video stays on your computer. The stream goes from the phone to your computer over your
+  local network, encrypted and only to a paired computer (or over ADB in experimental USB
+  mode); PhoneCam has no cloud service or account.
 - The control API and web UI listen on `127.0.0.1` only. Requests whose `Host` header is not
   `127.0.0.1` or `localhost` on the control port are rejected, and `POST` requests must be JSON.
   This blocks DNS rebinding and simple cross-site requests from web pages.
