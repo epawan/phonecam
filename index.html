@@ -1,28 +1,100 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PhoneCam package repositories</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}
-pre{background:#f3f3f5;padding:.8rem;border-radius:8px;overflow:auto}code{font-size:.95em}</style></head><body>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PhoneCam</title>
+<meta name="description" content="Use your Android phone as a webcam on Linux and Windows, over USB or Wi-Fi. Free, open source, no watermark.">
+<link rel="icon" href="https://raw.githubusercontent.com/epawan/phonecam/main/assets/phonecam.svg">
+<style>
+:root{--bg:#ffffff;--fg:#14161a;--muted:#5b6270;--card:#f4f5f8;--line:#e3e5ea;--accent:#2f6fed;--accent-fg:#fff;--code:#f0f1f4}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--fg:#e8eaee;--muted:#9aa1ad;--card:#171a21;--line:#262a33;--accent:#5b8cff;--accent-fg:#0b0d12;--code:#1b1f27}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:56rem;margin:0 auto;padding:0 16px}
+header img.banner{display:block;width:100%;height:auto;border-radius:0 0 14px 14px}
+.hero{text-align:center;padding:28px 0 8px}
+.hero h1{margin:0;font-size:2.2rem;letter-spacing:-.02em}
+.hero p{margin:.4rem auto 0;color:var(--muted);max-width:38rem}
+.btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:22px 0 6px}
+.btn{display:inline-block;padding:.65rem 1.1rem;border-radius:10px;text-decoration:none;font-weight:600;border:1px solid var(--line);color:var(--fg);background:var(--card)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:12px;margin:28px 0}
+.feat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.feat b{display:block;margin-bottom:2px}
+.feat span{color:var(--muted);font-size:.95rem}
+h2{margin:36px 0 8px;font-size:1.35rem}
+h3{margin:22px 0 6px;font-size:1.05rem}
+p.note{color:var(--muted);font-size:.95rem;margin:.3rem 0}
+.code{position:relative}
+pre{background:var(--code);border:1px solid var(--line);padding:.8rem 1rem;border-radius:10px;overflow:auto;margin:.4rem 0;font-size:.9rem}
+.copy{position:absolute;top:8px;right:8px;font:600 .8rem system-ui;padding:.25rem .6rem;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+a{color:var(--accent)}
+footer{color:var(--muted);font-size:.9rem;border-top:1px solid var(--line);margin-top:40px;padding:18px 0 30px}
+</style>
+</head>
+<body>
+<header class="wrap"><img class="banner" src="https://raw.githubusercontent.com/epawan/phonecam/main/assets/banner.gif" alt="PhoneCam: your Android phone as a webcam"></header>
+<main class="wrap">
+<section class="hero">
 <h1>PhoneCam</h1>
-<p>Use your Android phone as a webcam over USB or Wi-Fi. The APT and DNF repositories,
-AUR package, and winget manifests are coming with the first tagged release.
-Use these commands once the corresponding package is published.
-<a href="https://github.com/epawan/phonecam">Source installers and releases on GitHub</a>.</p>
-<h2>Debian and Ubuntu (APT)</h2>
-<pre>sudo install -d /etc/apt/keyrings
+<p>Use your Android phone as a webcam on Linux and Windows, over USB or Wi-Fi. Free, open source, no watermark.</p>
+<div class="btns">
+<a class="btn primary" href="https://github.com/epawan/phonecam/releases/latest">Download latest release</a>
+<a class="btn" href="#install">Install with apt / dnf</a>
+<a class="btn" href="https://github.com/epawan/phonecam">Source on GitHub</a>
+</div>
+</section>
+
+<section class="feats">
+<div class="feat"><b>Wi-Fi without developer options</b><span>Open the PhoneCam app, pair once by matching a number, and stream.</span></div>
+<div class="feat"><b>Seamless USB ↔ Wi-Fi</b><span>Unplug mid-call; the virtual camera never disappears.</span></div>
+<div class="feat"><b>Adaptive quality</b><span>Adjusts to the link, the phone's battery and temperature.</span></div>
+<div class="feat"><b>Encrypted &amp; private</b><span>Paired, encrypted sessions; nobody else on the network can view it.</span></div>
+<div class="feat"><b>Rotate &amp; preview</b><span>Portrait mode and an on-phone preview, one tap each.</span></div>
+<div class="feat"><b>Windows without OBS</b><span>Ships its own virtual camera; OBS is optional.</span></div>
+</section>
+
+<h2 id="install">Install</h2>
+
+<h3>Debian and Ubuntu (APT)</h3>
+<div class="code"><pre>sudo install -d /etc/apt/keyrings
 curl -fsSL https://epawan.github.io/phonecam/key.gpg | sudo tee /etc/apt/keyrings/phonecam.gpg &gt;/dev/null
 echo "deb [signed-by=/etc/apt/keyrings/phonecam.gpg] https://epawan.github.io/phonecam/apt stable main" \
   | sudo tee /etc/apt/sources.list.d/phonecam.list
-sudo apt update &amp;&amp; sudo apt install phonecam</pre>
-<h2>Fedora (DNF)</h2>
-<p>Enable <a href="https://rpmfusion.org/Configuration">RPM Fusion Free</a> for <code>gstreamer1-plugin-libav</code>
-and the <code>v4l2loopback</code> module provided by <code>akmod-v4l2loopback</code>.</p>
-<pre>sudo curl -fsSL -o /etc/yum.repos.d/phonecam.repo https://epawan.github.io/phonecam/phonecam.repo
-sudo dnf install phonecam akmod-v4l2loopback</pre>
-<h2>Arch Linux (AUR)</h2><pre>yay -S phonecam</pre>
-<h2>Windows (winget)</h2><pre>winget install epawan.PhoneCam</pre>
-<p>Windows requires <a href="https://obsproject.com">OBS Studio</a> for OBS Virtual Camera.
-Windows support is new and has yet to be tested on real hardware. The winget listing
-requires manifest acceptance. The first release will also include a Windows x64 zip.</p>
-<p>The signing key is available as <a href="key.gpg">key.gpg</a> (binary) and <a href="key.asc">key.asc</a> (armored).</p>
-</body></html>
+sudo apt update &amp;&amp; sudo apt install phonecam</pre></div>
+
+<h3>Fedora (DNF)</h3>
+<p class="note">Enable <a href="https://rpmfusion.org/Configuration">RPM Fusion Free</a> first; it provides <code>gstreamer1-plugin-libav</code> and <code>akmod-v4l2loopback</code>.</p>
+<div class="code"><pre>sudo curl -fsSL -o /etc/yum.repos.d/phonecam.repo https://epawan.github.io/phonecam/phonecam.repo
+sudo dnf install phonecam akmod-v4l2loopback</pre></div>
+
+<h3>Windows 10/11</h3>
+<p class="note">Download <code>PhoneCam-&lt;version&gt;-windows-x64.zip</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>, extract it and run <code>PhoneCam.exe</code>. On first run Windows asks once to install the PhoneCam virtual camera. winget: <code>winget install epawan.PhoneCam</code> (once the listing is accepted).</p>
+
+<h3>Arch Linux</h3>
+<p class="note">AUR package coming soon. Until then, use the Linux tarball from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>.</p>
+
+<h3>Android app</h3>
+<p class="note">Install <code>PhoneCamRemote-&lt;version&gt;.apk</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>. Android may warn about apps installed outside the Play Store; tap <em>More details → Install anyway</em>.</p>
+
+<h2>Quick start</h2>
+<p class="note">1. Open <b>PhoneCam</b> on the computer and click <b>Start camera</b>. 2. Open the app on the phone and tap <b>Start Wi-Fi camera</b> (or plug in USB). 3. Click <b>Connect phone</b>, check the numbers match, tap <b>Allow</b>. 4. Pick <b>Phone Camera</b> in your video app.</p>
+
+<footer>
+Packages are signed with the PhoneCam key: <a href="key.gpg">key.gpg</a> · <a href="key.asc">key.asc</a> · <a href="phonecam.repo">phonecam.repo</a><br>
+MIT licensed · <a href="https://github.com/epawan/phonecam/issues">Report an issue</a>
+</footer>
+</main>
+<script>
+document.querySelectorAll('.code').forEach(function(box){
+  var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';
+  b.addEventListener('click',function(){
+    var t=box.querySelector('pre').innerText;
+    try{navigator.clipboard.writeText(t).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)})}catch(e){}
+  });
+  box.appendChild(b);
+});
+</script>
+</body>
+</html>
