@@ -7,78 +7,159 @@
 <meta name="description" content="Use your Android phone as a webcam over Wi-Fi, on Linux and Windows. Free, open source, no watermark, no account.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/svg+xml" href="https://raw.githubusercontent.com/epawan/phonecam/main/assets/phonecam.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <style>
-:root{--paper:#f6f5f1;--ink:#16181c;--soft:#50566a;--rule:#dcd8ce;--well:#ecebe5;--accent:#1b6ef3;--link:#1457c4;
-  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-:root[data-theme=dark]{--paper:#121314;--ink:#ecebe6;--soft:#a5a8af;--rule:#2d2f33;--well:#1c1d20;--accent:#6ea1ff;--link:#8db5ff}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#121314;--ink:#ecebe6;--soft:#a5a8af;--rule:#2d2f33;--well:#1c1d20;--accent:#6ea1ff;--link:#8db5ff}}
+:root{
+  --paper:#f5f3ee;--ink:#16181c;--soft:#4c5260;--rule:#d9d5cb;--well:#ebe8e0;
+  --accent:#1b6ef3;--link:#1457c4;--live:#1f9d48;
+  --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+:root[data-theme=dark]{--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans)}
-.page{max-width:46rem;margin:0 auto;padding:0 20px}
-a{color:var(--link);text-underline-offset:.18em}
-:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16.5px/1.6 var(--sans)}
+a{color:var(--link);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:2px}
 code,pre{font-family:var(--mono);font-size:.86em}
-:not(pre)>code{background:var(--well);padding:.05em .3em;border-radius:2px;overflow-wrap:anywhere}
+:not(pre)>code{background:var(--well);padding:.08em .32em;border-radius:3px;overflow-wrap:anywhere}
+.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
-.top{display:flex;justify-content:flex-end;gap:16px;align-items:center;padding:16px 0;font-size:.9rem}
-.top a{color:var(--ink)}
-.theme{font:500 .75rem var(--mono);background:none;border:1px solid var(--rule);color:var(--soft);padding:.25rem .5rem;border-radius:3px;cursor:pointer}
+.page{max-width:72rem;margin:0 auto;padding:0 20px}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px}
 
-header{padding:28px 0 36px;border-bottom:1px solid var(--ink)}
-.brand{display:flex;align-items:center;gap:14px}
-.brand svg{width:56px;height:56px;flex:none}
-h1{font-size:2.3rem;line-height:1;margin:0;letter-spacing:-.03em}
-.tag{font-size:1.3rem;line-height:1.35;margin:18px 0 22px;max-width:30rem}
-.btn{display:inline-block;background:var(--ink);color:var(--paper);font-weight:600;text-decoration:none;padding:.75rem 1.2rem;border-radius:3px}
+.mast{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--ink)}
+.name{font-weight:700;font-size:1.1rem;color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:.6rem;letter-spacing:-.01em}
+.name svg{width:34px;height:34px}
+.mast nav{display:flex;gap:18px;align-items:center;font-size:.93rem}
+.mast nav a{color:var(--ink);text-decoration:none}
+.mast nav a:hover{text-decoration:underline}
+.theme{display:grid;place-items:center;width:34px;height:34px;background:none;border:1px solid var(--rule);color:var(--ink);border-radius:6px;cursor:pointer}
+.theme:hover{border-color:var(--ink)}
+.theme .i{width:17px;height:17px}
+
+.hero{padding:56px 0 44px;align-items:center}
+.lede{grid-column:1/7}
+.kicker{font:500 .76rem var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--soft);margin:0 0 18px;display:flex;align-items:center;gap:.5rem}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--live)}
+h1{font-weight:700;font-size:clamp(2.4rem,5.6vw,4.2rem);line-height:1.02;letter-spacing:-.04em;margin:0}
+h1 em{font-style:normal;color:var(--accent)}
+.lede p{font-size:1.15rem;color:var(--soft);margin:20px 0 0;max-width:30rem}
+.cta{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-top:28px}
+.btn{display:inline-flex;align-items:center;gap:.5rem;background:var(--ink);color:var(--paper);text-decoration:none;font-weight:600;padding:.8rem 1.2rem;border-radius:6px}
 .btn:hover{background:var(--accent);color:#fff}
-.facts{list-style:none;padding:0;margin:26px 0 0;display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--soft);font-size:.95rem}
-.hero{margin:32px 0 0;max-width:30rem}
-.hero svg{width:100%;height:auto;display:block}
-.facts li::before{content:"";display:inline-block;width:6px;height:6px;background:var(--accent);margin-right:8px;vertical-align:.15em}
+.btn .i{width:18px;height:18px}
+.cta .alt{font-weight:500}
+.hero figure{grid-column:7/13;margin:0}
+.hero figure svg{width:100%;height:auto;display:block}
 
-h2{font-size:1.35rem;margin:44px 0 6px;letter-spacing:-.01em}
-h3{font-size:1rem;margin:26px 0 6px;padding-top:16px;border-top:1px solid var(--rule);display:flex;align-items:center;gap:8px}
-h3 img,h3 svg{width:20px;height:20px;flex:none}
-h3 span{margin-left:4px}
-p{margin:6px 0}
-.soft{color:var(--soft);font-size:.93rem}
-.code{position:relative;margin:8px 0}
-pre{margin:0;background:var(--well);border-left:3px solid var(--accent);padding:12px 72px 12px 14px;overflow-x:auto;line-height:1.5;font-size:.8rem}
-.copy{position:absolute;top:7px;right:7px;font:500 .72rem var(--mono);padding:.25rem .5rem;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:3px;cursor:pointer}
-ol{margin:8px 0 0;padding-left:1.3rem}
-ol li{margin:4px 0}
+.spec{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink);border-bottom:1px solid var(--rule)}
+.spec li{grid-column:span 3;display:flex;align-items:center;gap:10px;padding:16px 12px 16px 0;font-weight:500;border-right:1px solid var(--rule)}
+.spec li:last-child{border-right:0}
+.spec .i{color:var(--accent)}
 
-footer{margin:56px 0 0;padding:18px 0 40px;border-top:1px solid var(--ink);color:var(--soft);font-size:.88rem}
-footer p{margin:3px 0}
-@media (max-width:560px){
-  .tag{font-size:1.15rem}
-  pre{padding:38px 12px 12px;font-size:.76rem}
+section{padding:60px 0 0}
+.label{grid-column:1/4}
+.label .n{font:500 .76rem var(--mono);color:var(--accent);display:block;margin-bottom:4px}
+h2{font-weight:700;font-size:1.75rem;line-height:1.15;letter-spacing:-.03em;margin:0}
+.body{grid-column:4/13;min-width:0}
+
+.facts{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;column-gap:32px}
+.facts li{display:flex;gap:12px;align-items:flex-start;border-top:1px solid var(--rule);padding:14px 0}
+.facts .i{color:var(--accent);margin-top:2px}
+
+.os{display:grid;grid-template-columns:14rem minmax(0,1fr);column-gap:24px;border-top:1px solid var(--rule);padding:18px 0 22px}
+.os h3{font-size:1rem;font-weight:600;margin:0;display:flex;align-items:center;gap:8px;line-height:1.3}
+.pi{width:20px;height:20px;flex:none;background:var(--accent);-webkit-mask:var(--src) center/contain no-repeat;mask:var(--src) center/contain no-repeat}
+.os .win{fill:var(--accent)}
+.os p{margin:0 0 8px}
+.os p:last-child{margin:0}
+.soft{color:var(--soft);font-size:.94rem}
+.code{position:relative;margin:0 0 8px}
+pre{margin:0;background:var(--well);border-left:3px solid var(--accent);padding:13px 56px 13px 15px;overflow-x:auto;line-height:1.55;font-size:.8rem;border-radius:0 6px 6px 0}
+.copy{position:absolute;top:7px;right:7px;display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);cursor:pointer;border-radius:6px}
+.copy:hover{border-color:var(--ink)}
+.copy .i{width:16px;height:16px}
+
+.steps{list-style:none;margin:0;padding:0;counter-reset:s;display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.steps li{counter-increment:s;border-top:2px solid var(--ink);padding-top:12px}
+.steps li::before{content:counter(s);display:block;font-weight:700;font-size:1.8rem;line-height:1;color:var(--accent);margin-bottom:8px;letter-spacing:-.03em}
+
+footer{margin-top:72px;border-top:1px solid var(--ink);padding:20px 0 40px;font-size:.92rem;color:var(--soft);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px}
+footer p{margin:0}
+
+@media (max-width:900px){
+  .lede,.hero figure{grid-column:1/-1}
+  .hero figure{margin-top:36px;max-width:30rem}
+  .spec li{grid-column:span 6}
+  .spec li:nth-child(2){border-right:0}
+  .spec li:nth-child(-n+2){border-bottom:1px solid var(--rule)}
+  .label,.body{grid-column:1/-1}
+  .label{margin-bottom:18px}
+  .steps{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  body{font-size:16px}
+  .page{padding:0 16px}
+  .mast nav a.hide-s{display:none}
+  .hero{padding:36px 0 28px}
+  .lede p{font-size:1.05rem}
+  section{padding:44px 0 0}
+  .spec li{font-size:.92rem}
+  .facts{grid-template-columns:1fr}
+  .os{grid-template-columns:1fr;row-gap:10px}
+  pre{font-size:.76rem;padding:44px 12px 12px}
+  .steps{grid-template-columns:1fr;gap:16px}
 }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="wifi" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><circle cx="12" cy="16" r="1"/><rect x="3" y="10" width="18" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/></symbol>
+  <symbol id="screens" viewBox="0 0 24 24"><path d="M10 14v4"/><path d="M18 5a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h7"/><path d="M7 18h4"/><rect x="15" y="9" width="7" height="12" rx="2"/></symbol>
+  <symbol id="nomark" viewBox="0 0 24 24"><line x1="2" x2="22" y1="2" y2="22"/><path d="M10.41 10.41a2 2 0 1 1-2.83-2.83"/><line x1="13.5" x2="6" y1="13.5" y2="21"/><line x1="18" x2="21" y1="12" y2="15"/><path d="M3.59 3.59A2 2 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59"/><path d="M21 15V5a2 2 0 0 0-2-2H9"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
+  <symbol id="gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="rotate" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+</svg>
 <div class="page">
-<nav class="top" aria-label="Site">
-  <a href="#install">Install</a>
-  <a href="https://github.com/epawan/phonecam">Source code</a>
-  <button class="theme" type="button" id="theme">Theme</button>
-</nav>
 
-<header>
-  <div class="brand">
+<header class="mast">
+  <a class="name" href="./">
     <svg viewBox="0 0 108 108" aria-hidden="true"><rect x="4" y="4" width="100" height="100" rx="24" fill="#1B6EF3"/><path d="M42 28h24a5 5 0 0 1 5 5v42a5 5 0 0 1-5 5H42a5 5 0 0 1-5-5V33a5 5 0 0 1 5-5z" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/><path d="M49 34h10" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="54" cy="56" r="8.5" fill="none" stroke="#fff" stroke-width="3.2"/><circle cx="54" cy="56" r="2.5" fill="#fff"/><circle cx="67" cy="35.5" r="4" fill="#34C759" stroke="#1B6EF3" stroke-width="2"/></svg>
-    <h1>PhoneCam</h1>
+    PhoneCam
+  </a>
+  <nav aria-label="Site">
+    <a href="#install">Install</a>
+    <a class="hide-s" href="#start">Quick start</a>
+    <a href="https://github.com/epawan/phonecam">Source code</a>
+    <button class="theme" type="button" id="theme"><svg class="i"><use href="#moon"/></svg></button>
+  </nav>
+</header>
+
+<main>
+<div class="grid hero">
+  <div class="lede">
+    <p class="kicker"><span class="dot" aria-hidden="true"></span>Linux, Windows, Android</p>
+    <h1>Your phone already has a better camera. <em>Use it.</em></h1>
+    <p>Use your Android phone as a webcam over Wi-Fi, in any video app.</p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/epawan/phonecam/releases/latest"><svg class="i" aria-hidden="true"><use href="#download"/></svg>Download PhoneCam</a>
+      <a class="alt" href="#install">or install on Ubuntu, Debian or Fedora</a>
+    </div>
   </div>
-  <p class="tag">Use your Android phone as a webcam over Wi-Fi.</p>
-  <a class="btn" href="https://github.com/epawan/phonecam/releases/latest">Download PhoneCam</a>
-  <ul class="facts">
-    <li>Wi-Fi, paired and encrypted</li>
-    <li>No watermark, no account</li>
-    <li>Linux and Windows</li>
-    <li>Free and open source</li>
-  </ul>
-  <figure class="hero">
+  <figure>
     <svg viewBox="0 0 400 230" role="img" aria-labelledby="figt">
       <title id="figt">A phone streaming its camera to a laptop over Wi-Fi</title>
       <g fill="none" stroke-width="2" style="stroke:var(--ink)">
@@ -89,7 +170,7 @@ footer p{margin:3px 0}
         <path d="M150 182h252l-12 14H162z" stroke-linejoin="round"/>
       </g>
       <circle cx="59" cy="112" r="5" style="fill:var(--accent)"/>
-      <circle cx="88" cy="53" r="4.5" fill="#34C759"/>
+      <circle cx="88" cy="53" r="4.5" style="fill:var(--live)"/>
       <rect x="190" y="52" width="172" height="100" style="fill:var(--well)"/>
       <circle cx="276" cy="92" r="16" style="fill:var(--accent);opacity:.85"/>
       <path d="M244 152c4-26 18-38 32-38s28 12 32 38z" style="fill:var(--accent);opacity:.85"/>
@@ -100,41 +181,82 @@ footer p{margin:3px 0}
       </g>
     </svg>
   </figure>
-</header>
+</div>
 
-<main>
-<h2 id="install">Install</h2>
+<ul class="grid spec">
+  <li><svg class="i" aria-hidden="true"><use href="#wifi"/></svg>Wi-Fi, no cable</li>
+  <li><svg class="i" aria-hidden="true"><use href="#lock"/></svg>Paired and encrypted</li>
+  <li><svg class="i" aria-hidden="true"><use href="#nomark"/></svg>No watermark, no account</li>
+  <li><svg class="i" aria-hidden="true"><use href="#code"/></svg>Free, MIT licensed</li>
+</ul>
 
-<h3><img src="https://cdn.simpleicons.org/ubuntu" alt="" width="20" height="20" loading="lazy"><img src="https://cdn.simpleicons.org/debian" alt="" width="20" height="20" loading="lazy"><span>Install on Ubuntu / Debian</span></h3>
-<div class="code"><pre>sudo install -d /etc/apt/keyrings
+<section class="grid" aria-labelledby="h-what">
+  <div class="label"><span class="n">01</span><h2 id="h-what">What it does</h2></div>
+  <div class="body">
+    <ul class="facts">
+      <li><svg class="i" aria-hidden="true"><use href="#shield"/></svg><span>Wi-Fi without Developer options; pair once by matching a number.</span></li>
+      <li><svg class="i" aria-hidden="true"><use href="#gauge"/></svg><span>Quality adapts to the signal, battery and temperature.</span></li>
+      <li><svg class="i" aria-hidden="true"><use href="#rotate"/></svg><span>Rotate live, with an optional preview on the phone.</span></li>
+      <li><svg class="i" aria-hidden="true"><use href="#screens"/></svg><span>Linux and Windows; no OBS needed on Windows.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="grid" id="install" aria-labelledby="h-install">
+  <div class="label"><span class="n">02</span><h2 id="h-install">Install</h2></div>
+  <div class="body">
+    <div class="os">
+      <h3><span class="pi" style="--src:url(https://cdn.simpleicons.org/ubuntu)"></span><span class="pi" style="--src:url(https://cdn.simpleicons.org/debian)"></span>Install on Ubuntu / Debian</h3>
+      <div class="code"><pre>sudo install -d /etc/apt/keyrings
 curl -fsSL https://epawan.github.io/phonecam/key.gpg | sudo tee /etc/apt/keyrings/phonecam.gpg &gt;/dev/null
 echo "deb [signed-by=/etc/apt/keyrings/phonecam.gpg] https://epawan.github.io/phonecam/apt stable main" \
   | sudo tee /etc/apt/sources.list.d/phonecam.list
 sudo apt update &amp;&amp; sudo apt install phonecam</pre></div>
+    </div>
 
-<h3><img src="https://cdn.simpleicons.org/fedora" alt="" width="20" height="20" loading="lazy"><span>Install on Fedora</span></h3>
-<p class="soft">Enable <a href="https://rpmfusion.org/Configuration">RPM Fusion Free</a> first.</p>
-<div class="code"><pre>sudo curl -fsSL -o /etc/yum.repos.d/phonecam.repo https://epawan.github.io/phonecam/phonecam.repo
+    <div class="os">
+      <h3><span class="pi" style="--src:url(https://cdn.simpleicons.org/fedora)"></span>Install on Fedora</h3>
+      <div>
+        <p class="soft">Enable <a href="https://rpmfusion.org/Configuration">RPM Fusion Free</a> first.</p>
+        <div class="code"><pre>sudo curl -fsSL -o /etc/yum.repos.d/phonecam.repo https://epawan.github.io/phonecam/phonecam.repo
 sudo dnf install phonecam akmod-v4l2loopback</pre></div>
+      </div>
+    </div>
 
-<h3><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path fill="#0078D4" d="M0 0h9.5v9.5H0zM10.5 0H20v9.5h-9.5zM0 10.5h9.5V20H0zM10.5 10.5H20V20h-9.5z"/></svg><span>Install on Windows 10 / 11</span></h3>
-<p>Download the <code>windows-x64.zip</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>, extract it and run <code>PhoneCam.exe</code>; the first run installs the PhoneCam camera after one admin prompt. OBS is optional.</p>
-<p class="soft">New and not yet widely tested. winget (<code>winget install epawan.PhoneCam</code>) once the listing is accepted.</p>
+    <div class="os">
+      <h3><svg class="win" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M0 0h9.5v9.5H0zM10.5 0H20v9.5h-9.5zM0 10.5h9.5V20H0zM10.5 10.5H20V20h-9.5z"/></svg>Install on Windows 10 / 11</h3>
+      <div>
+        <p>Get the <code>windows-x64.zip</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a> and run <code>PhoneCam.exe</code>. The first run installs the PhoneCam camera after one admin prompt; OBS is optional.</p>
+        <p class="soft">New and not yet widely tested. winget: <code>winget install epawan.PhoneCam</code>, once the listing is accepted.</p>
+      </div>
+    </div>
 
-<h3><img src="https://cdn.simpleicons.org/archlinux" alt="" width="20" height="20" loading="lazy"><span>Install on Arch Linux</span></h3>
-<p>AUR package coming soon; until then use the Linux tarball from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>.</p>
+    <div class="os">
+      <h3><span class="pi" style="--src:url(https://cdn.simpleicons.org/archlinux)"></span>Install on Arch Linux</h3>
+      <p>AUR package coming soon. For now, use the Linux tarball from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>.</p>
+    </div>
 
-<h3><img src="https://cdn.simpleicons.org/android" alt="" width="20" height="20" loading="lazy"><span>Install the Android app</span></h3>
-<p>Install the <code>PhoneCamRemote</code> APK from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>.</p>
-<p class="soft">If Play Protect warns you, tap <em>More details</em>, then <em>Install anyway</em>.</p>
+    <div class="os">
+      <h3><span class="pi" style="--src:url(https://cdn.simpleicons.org/android)"></span>Install the Android app</h3>
+      <div>
+        <p>Install the <code>PhoneCamRemote</code> APK from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>.</p>
+        <p class="soft">If Play Protect warns you, tap <em>More details</em>, then <em>Install anyway</em>.</p>
+      </div>
+    </div>
+  </div>
+</section>
 
-<h2>Quick start</h2>
-<ol>
-  <li>Open <b>PhoneCam</b> on the computer and click <b>Start camera</b>.</li>
-  <li>On the phone, on the same Wi-Fi, open the app and tap <b>Start Wi-Fi camera</b>.</li>
-  <li>Click <b>Connect phone</b>, check the numbers match, and tap <b>Allow</b>.</li>
-  <li>Pick <b>Phone Camera</b> in your video app.</li>
-</ol>
+<section class="grid" id="start" aria-labelledby="h-start">
+  <div class="label"><span class="n">03</span><h2 id="h-start">Quick start</h2></div>
+  <div class="body">
+    <ol class="steps">
+      <li>Open <b>PhoneCam</b> on the computer and click <b>Start camera</b>.</li>
+      <li>On the phone, on the same Wi-Fi, tap <b>Start Wi-Fi camera</b>.</li>
+      <li>Click <b>Connect phone</b>, check the numbers match, tap <b>Allow</b>.</li>
+      <li>Pick <b>Phone Camera</b> in your video app.</li>
+    </ol>
+  </div>
+</section>
 </main>
 
 <footer>
@@ -147,15 +269,18 @@ sudo dnf install phonecam akmod-v4l2loopback</pre></div>
   var root=document.documentElement,btn=document.getElementById('theme'),k='phonecam-theme';
   try{var s=localStorage.getItem(k);if(s)root.dataset.theme=s}catch(e){}
   function dark(){return root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches}
-  function label(){var d=dark();btn.textContent=d?'Light':'Dark';btn.setAttribute('aria-label','Switch to '+(d?'light':'dark')+' theme')}
+  function label(){var d=dark();btn.querySelector('use').setAttribute('href',d?'#sun':'#moon');btn.setAttribute('aria-label','Switch to '+(d?'light':'dark')+' theme')}
   label();
   btn.addEventListener('click',function(){root.dataset.theme=dark()?'light':'dark';try{localStorage.setItem(k,root.dataset.theme)}catch(e){}label()});
   document.querySelectorAll('.code').forEach(function(box){
-    var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';
+    var b=document.createElement('button');b.className='copy';b.type='button';
     b.setAttribute('aria-label','Copy commands');
+    b.innerHTML='<svg class="i" aria-hidden="true"><use href="#copy"/></svg>';
     b.addEventListener('click',function(){
       if(!navigator.clipboard)return;
-      navigator.clipboard.writeText(box.querySelector('pre').innerText).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)});
+      navigator.clipboard.writeText(box.querySelector('pre').innerText).then(function(){
+        var u=b.querySelector('use');u.setAttribute('href','#check');b.setAttribute('aria-label','Copied');
+        setTimeout(function(){u.setAttribute('href','#copy');b.setAttribute('aria-label','Copy commands')},1500)});
     });
     box.appendChild(b);
   });
