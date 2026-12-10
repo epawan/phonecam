@@ -150,7 +150,7 @@ footer p{margin:0 0 6px}
     <p>PhoneCam turns an Android phone into a webcam for any video app on your computer, over a USB cable or your Wi-Fi. Free, MIT licensed, no watermark, no account.</p>
     <div class="cta">
       <a class="btn" href="https://github.com/epawan/phonecam/releases/latest">Download the latest release</a>
-      <a class="alt" href="#install">or install with apt / dnf</a>
+      <a class="alt" href="#install">or install on Ubuntu, Debian or Fedora</a>
     </div>
   </div>
   <figure>
@@ -207,7 +207,7 @@ footer p{margin:0 0 6px}
     <p class="note">Install PhoneCam on the computer, then the app on the phone. Linux is the primary, tested platform.</p>
 
     <div class="os">
-      <h3>Debian, Ubuntu<small>APT</small></h3>
+      <h3>Ubuntu and Debian<small>Install from the PhoneCam repository</small></h3>
       <div>
         <div class="code"><pre>sudo install -d /etc/apt/keyrings
 curl -fsSL https://epawan.github.io/phonecam/key.gpg | sudo tee /etc/apt/keyrings/phonecam.gpg &gt;/dev/null
@@ -218,7 +218,7 @@ sudo apt update &amp;&amp; sudo apt install phonecam</pre></div>
     </div>
 
     <div class="os">
-      <h3>Fedora<small>DNF</small></h3>
+      <h3>Fedora<small>Install from the PhoneCam repository</small></h3>
       <div>
         <p class="note">Enable <a href="https://rpmfusion.org/Configuration">RPM Fusion Free</a> first; it provides <code>gstreamer1-plugin-libav</code> and <code>akmod-v4l2loopback</code>.</p>
         <div class="code"><pre>sudo curl -fsSL -o /etc/yum.repos.d/phonecam.repo https://epawan.github.io/phonecam/phonecam.repo
