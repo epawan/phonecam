@@ -367,7 +367,7 @@ jobs:
           bash packaging/repo/build-rpm-repo.sh site rpms "$KEY"
           gpg --export "$KEY" > site/key.gpg
           gpg --armor --export "$KEY" > site/key.asc
-          cp packaging/repo/index.html packaging/repo/phonecam.repo site/
+          cp -r packaging/repo/index.html packaging/repo/privacy.html packaging/repo/404.html packaging/repo/phonecam.repo packaging/repo/fonts site/
           touch site/.nojekyll
           rm -f "$RUNNER_TEMP/pass"
           cd site

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Page not found | PhoneCam</title>
+<meta name="description" content="Page not found.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/svg+xml" href="https://raw.githubusercontent.com/epawan/phonecam/main/assets/phonecam.svg">
+<style>
+@font-face{font-family:"Inter";font-style:normal;font-weight:400 700;font-display:swap;src:url(/phonecam/fonts/inter-latin.woff2) format("woff2")}
+:root{
+  --paper:#f5f3ee;--ink:#16181c;--soft:#4c5260;--rule:#d9d5cb;--well:#ebe8e0;
+  --accent:#1b6ef3;--link:#1457c4;--live:#1f9d48;--gl:rgba(22,24,28,.07);
+  --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+:root[data-theme=dark]{--gl:rgba(236,235,230,.06);--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--gl:rgba(236,235,230,.06);--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;overflow-x:clip}
+body{margin:0;background:var(--paper);color:var(--ink);font:16.5px/1.6 var(--sans)}
+a{color:var(--link);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:2px}
+code,pre{font-family:var(--mono);font-size:.86em}
+:not(pre)>code{background:var(--well);padding:.08em .32em;border-radius:3px;overflow-wrap:anywhere}
+.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+.page{max-width:72rem;margin:0 auto;padding:0 20px}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px}
+
+.mast{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--ink)}
+.name{font-weight:700;font-size:1.1rem;color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:.6rem;letter-spacing:-.01em}
+.name svg{width:34px;height:34px}
+.mast nav{display:flex;gap:18px;align-items:center;font-size:.93rem}
+.mast nav a{color:var(--ink);text-decoration:none;white-space:nowrap}
+.mast nav a:hover{text-decoration:underline}
+.theme{display:grid;place-items:center;width:34px;height:34px;background:none;border:1px solid var(--rule);color:var(--ink);border-radius:6px;cursor:pointer}
+.theme:hover{border-color:var(--ink)}
+.theme .i{width:17px;height:17px}
+
+.hero{padding:56px 0 44px;align-items:center;position:relative;isolation:isolate}
+.hero::before{content:"";position:absolute;inset:0 -20px;z-index:-1;pointer-events:none;
+  background-image:linear-gradient(var(--gl) 1px,transparent 1px),linear-gradient(90deg,var(--gl) 1px,transparent 1px);background-size:32px 32px;
+  -webkit-mask-image:radial-gradient(ellipse 65% 75% at 65% 50%,#000 25%,transparent 75%);mask-image:radial-gradient(ellipse 65% 75% at 65% 50%,#000 25%,transparent 75%)}
+.lede{grid-column:1/7}
+.kicker{font:500 .76rem var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--soft);margin:0 0 18px;display:flex;align-items:center;gap:.5rem}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--live)}
+h1{font-weight:700;font-size:clamp(2.4rem,5.6vw,4.2rem);line-height:1.02;letter-spacing:-.04em;margin:0}
+h1 em{font-style:normal;color:var(--accent)}
+.lede p{font-size:1.15rem;color:var(--soft);margin:20px 0 0;max-width:30rem}
+.cta{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-top:28px}
+.btn{display:inline-flex;align-items:center;min-height:44px;gap:.5rem;background:var(--ink);color:var(--paper);text-decoration:none;font-weight:600;padding:.8rem 1.2rem;border-radius:6px}
+.btn:hover{background:var(--accent);color:#fff}
+.btn .i{width:18px;height:18px}
+.cta .alt{font-weight:500}
+.hero figure{grid-column:7/13;margin:0}
+.hero figure svg{width:100%;height:auto;display:block}
+
+.spec{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink);border-bottom:1px solid var(--rule)}
+.spec li{grid-column:span 3;display:flex;align-items:center;gap:10px;padding:16px 12px 16px 0;font-weight:500;border-right:1px solid var(--rule)}
+.spec li:last-child{border-right:0}
+.spec .i{color:var(--accent)}
+
+section{padding:60px 0 0}
+.label{grid-column:1/4}
+.label .n{font:500 .76rem var(--mono);color:var(--accent);display:block;margin-bottom:4px}
+h2{font-weight:700;font-size:1.75rem;line-height:1.15;letter-spacing:-.03em;margin:0}
+.body{grid-column:4/13;min-width:0}
+
+.facts{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;column-gap:32px}
+.facts li{display:flex;gap:12px;align-items:flex-start;border-top:1px solid var(--rule);padding:14px 0}
+.facts .i{color:var(--accent);margin-top:2px}
+
+.os{display:grid;grid-template-columns:14rem minmax(0,1fr);column-gap:24px;border-top:1px solid var(--rule);padding:18px 0 22px}
+.os{align-items:start}
+.os > *{min-width:0}
+.os h3{flex-wrap:wrap;align-content:flex-start;font-size:1rem;font-weight:600;margin:0;display:flex;align-items:center;gap:8px;line-height:1.3}
+.pi{width:20px;height:20px;flex:none;fill:var(--accent)}
+.os .win{fill:var(--accent)}
+.os p{margin:0 0 8px}
+.os p:last-child{margin:0}
+.soft{color:var(--soft);font-size:.94rem}
+.btn2{display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:.55rem 1rem;border:1px solid var(--ink);border-radius:6px;color:var(--ink);text-decoration:none;font-weight:600;font-size:.94rem;margin-top:6px;transition:background-color .2s,color .2s}
+.btn2:hover{background:var(--ink);color:var(--paper)}
+.btn2 .i{width:17px;height:17px}
+.code{position:relative;margin:0 0 8px}
+pre{margin:0;background:var(--well);border-left:3px solid var(--accent);padding:44px 15px 13px;overflow-x:auto;line-height:1.55;font-size:.8rem;border-radius:0 6px 6px 0}
+.copy{position:absolute;top:7px;right:7px;display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);cursor:pointer;border-radius:6px}
+.copy:hover{border-color:var(--ink)}
+.copy .i{width:16px;height:16px}
+
+.steps{list-style:none;margin:0;padding:0;counter-reset:s;display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.steps li{counter-increment:s;border-top:2px solid var(--ink);padding-top:12px}
+.steps li::before{content:counter(s);display:block;font-weight:700;font-size:1.8rem;line-height:1;color:var(--accent);margin-bottom:8px;letter-spacing:-.03em}
+
+footer{margin-top:72px;border-top:1px solid var(--ink);padding:20px 0 40px;font-size:.92rem;color:var(--soft);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px}
+footer p{margin:0}
+
+@media (max-width:900px){
+  .lede,.hero figure{grid-column:1/-1}
+  .hero figure{margin-top:36px;max-width:30rem}
+  .spec li{grid-column:span 6}
+  .spec li:nth-child(2){border-right:0}
+  .spec li:nth-child(-n+2){border-bottom:1px solid var(--rule)}
+  .label,.body{grid-column:1/-1}
+  .label{margin-bottom:18px}
+  .steps{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  body{font-size:16px}
+  .page{padding:0 16px}
+  .mast nav a.hide-s{display:none}
+  .hero{padding:36px 0 28px}
+  .lede p{font-size:1.05rem}
+  section{padding:44px 0 0}
+  .spec li{font-size:.92rem}
+  .facts{grid-template-columns:1fr}
+  .os{grid-template-columns:minmax(0,1fr);row-gap:10px}
+  .btn{width:100%;justify-content:center;min-height:48px}
+  .cta{flex-direction:column;align-items:stretch;text-align:center}
+  .mast nav{gap:14px}
+  .name{font-size:1rem}
+  .name svg{width:30px;height:30px}
+  .theme{width:40px;height:40px}
+  .copy{width:36px;height:36px;top:6px;right:6px}
+  .hero::before{inset:0 -16px}
+  h1{font-size:clamp(2.1rem,10vw,2.8rem);letter-spacing:-.035em}
+  .hero figure{margin-top:28px}
+  pre{font-size:.76rem;padding:46px 12px 12px}
+  .steps{grid-template-columns:1fr;gap:16px}
+}
+
+/* motion */
+.btn,.copy,.theme,.facts .i,.spec .i,.pi{transition:background-color .2s,border-color .2s,color .2s,transform .2s}
+@media (prefers-reduced-motion:no-preference){
+  .btn:hover{transform:translateY(-1px)}
+  .btn:hover .i{animation:nudge .6s ease}
+  .copy:hover,.theme:hover{transform:translateY(-1px)}
+  .facts li:hover .i,.spec li:hover .i,.os:hover .pi{transform:scale(1.12)}
+  @keyframes nudge{50%{transform:translateY(2px)}}
+  .flow{animation:flow 1.2s linear infinite}
+  @keyframes flow{to{stroke-dashoffset:-22}}
+  .arc{animation:arc 2.4s ease-out infinite;opacity:0}
+  .arc:nth-of-type(2){animation-delay:.3s}.arc:nth-of-type(3){animation-delay:.6s}
+  @keyframes arc{0%{opacity:0}25%{opacity:1}70%,100%{opacity:0}}
+  .packet{offset-path:path("M108 112 C136 112 142 100 170 100");animation:travel 2.4s cubic-bezier(.45,0,.55,1) infinite}
+  @keyframes travel{0%{offset-distance:0%;opacity:0}15%{opacity:1}85%{opacity:1}100%{offset-distance:100%;opacity:0}}
+  .person{transform-box:fill-box;transform-origin:50% 100%;animation:breathe 4s ease-in-out infinite}
+  @keyframes breathe{50%{transform:scale(1.04);opacity:.75}}
+  .blink{animation:blink 1.6s ease-in-out infinite}
+  @keyframes blink{50%{opacity:.2}}
+  .hero::before{animation:drift 24s linear infinite}
+  @keyframes drift{to{background-position:32px 32px,32px 32px}}
+  .anim .reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s ease}
+  .anim .reveal.in{opacity:1;transform:none}
+}
+.doc{max-width:42rem;padding:48px 0 0}
+.doc h1{font-size:clamp(2rem,6vw,3rem);margin-bottom:8px}
+.doc h2{font-size:1.2rem;margin:32px 0 6px;letter-spacing:-.01em}
+.doc p,.doc li{color:var(--ink)}
+.doc ul{padding-left:1.2rem;margin:6px 0}
+.doc li{margin:4px 0}
+.doc .meta{color:var(--soft);font-size:.94rem;margin:0}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="wifi" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><circle cx="12" cy="16" r="1"/><rect x="3" y="10" width="18" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/></symbol>
+  <symbol id="screens" viewBox="0 0 24 24"><path d="M10 14v4"/><path d="M18 5a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h7"/><path d="M7 18h4"/><rect x="15" y="9" width="7" height="12" rx="2"/></symbol>
+  <symbol id="nomark" viewBox="0 0 24 24"><line x1="2" x2="22" y1="2" y2="22"/><path d="M10.41 10.41a2 2 0 1 1-2.83-2.83"/><line x1="13.5" x2="6" y1="13.5" y2="21"/><line x1="18" x2="21" y1="12" y2="15"/><path d="M3.59 3.59A2 2 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59"/><path d="M21 15V5a2 2 0 0 0-2-2H9"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
+  <symbol id="gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="rotate" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+</svg>
+<div class="page">
+
+<header class="mast">
+  <a class="name" href="/phonecam/">
+    <svg viewBox="0 0 108 108" aria-hidden="true"><rect x="4" y="4" width="100" height="100" rx="24" fill="#1B6EF3"/><path d="M42 28h24a5 5 0 0 1 5 5v42a5 5 0 0 1-5 5H42a5 5 0 0 1-5-5V33a5 5 0 0 1 5-5z" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/><path d="M49 34h10" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="54" cy="56" r="8.5" fill="none" stroke="#fff" stroke-width="3.2"/><circle cx="54" cy="56" r="2.5" fill="#fff"/><circle cx="67" cy="35.5" r="4" fill="#34C759" stroke="#1B6EF3" stroke-width="2"/></svg>
+    PhoneCam
+  </a>
+  <nav aria-label="Site">
+    <a href="/phonecam/./#install">Install</a>
+    <a class="hide-s" href="/phonecam/./#start">Quick start</a>
+    <a href="https://github.com/epawan/phonecam">Source code</a>
+    <button class="theme" type="button" id="theme"><svg class="i"><use href="#moon"/></svg></button>
+  </nav>
+</header>
+
+<main class="doc">
+<h1>Page not found</h1>
+<p>There is nothing at this address.</p>
+<p><a class="btn" href="/phonecam/">Go to the PhoneCam home page</a></p>
+</main>
+
+<footer>
+  <p>Thanks for using PhoneCam. Not affiliated with Google or Android.</p>
+  <p><a href="https://github.com/epawan/phonecam">GitHub</a> &middot; <a href="https://github.com/epawan/phonecam/blob/main/LICENSE">MIT license</a> &middot; <a href="/phonecam/privacy.html">Privacy</a> &middot; <a href="https://github.com/epawan/phonecam/issues">Report an issue</a></p>
+</footer>
+</div>
+<script>
+(function(){
+  var root=document.documentElement,btn=document.getElementById('theme'),k='phonecam-theme';
+  try{var s=localStorage.getItem(k);if(s)root.dataset.theme=s}catch(e){}
+  function dark(){return root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches}
+  function label(){var d=dark();btn.querySelector('use').setAttribute('href',d?'#sun':'#moon');btn.setAttribute('aria-label','Switch to '+(d?'light':'dark')+' theme')}
+  label();
+  btn.addEventListener('click',function(){root.dataset.theme=dark()?'light':'dark';try{localStorage.setItem(k,root.dataset.theme)}catch(e){}label()});
+})();
+</script>
+</body>
+</html>
