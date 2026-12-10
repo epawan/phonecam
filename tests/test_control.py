@@ -1,7 +1,10 @@
 """Control API v1/v2 contract against a real Supervisor on the fake phone."""
 import json
 import http.client
+import threading
+import types
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import _util
 
@@ -262,6 +265,48 @@ class FaultEndpointGuard(unittest.TestCase):
             self.assertEqual(code, 404)
         finally:
             d.stop()
+
+
+class FaultValidation(unittest.TestCase):
+    """The ms guard in Supervisor.fault, through the real HTTP handler; runs without gi."""
+
+    @classmethod
+    def setUpClass(cls):
+        from phonecam_core import control
+        from phonecam_core.fake import FakeAdb
+        from phonecam_core.supervisor import Supervisor
+
+        cls.sup = object.__new__(Supervisor)  # skip __init__: this path needs no decoder or output
+        cls.sup.debug_faults = True
+        cls.sup.source = types.SimpleNamespace(adb=FakeAdb())
+        cls.sup.transport = types.SimpleNamespace(serial="fake-usb")
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+        cls.port = cls.server.server_address[1]
+        cls.server.RequestHandlerClass = control.make_handler(cls.sup, cls.port)
+        threading.Thread(target=cls.server.serve_forever, daemon=True, name="control-test").start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def post(self, body):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("POST", "/v2/debug/fault", json.dumps(body), {"Content-Type": "application/json"})
+            r = conn.getresponse()
+            return r.status, json.loads(r.read() or b"{}")
+        finally:
+            conn.close()
+
+    def test_non_numeric_ms_is_400(self):
+        code, r = self.post({"kind": "stall", "ms": "x"})
+        self.assertEqual(code, 400)
+        self.assertEqual(r, {"ok": False, "error": "ms must be an integer"})
+
+    def test_integer_ms_still_reaches_the_fake_phone(self):
+        code, r = self.post({"kind": "stall", "ms": 50})
+        self.assertEqual((code, r), (200, {"ok": True, "error": None}))
 
 
 if __name__ == "__main__":

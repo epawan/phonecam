@@ -7,6 +7,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `/v2/debug/fault` with a non-numeric `ms` answers 400 `ms must be an integer` instead of
+  ending the request with a traceback and a 500.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added
