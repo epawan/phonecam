@@ -11,8 +11,8 @@
 :root{
   --paper:#f5f3ee;--ink:#16181c;--soft:#4c5260;--rule:#d9d5cb;--well:#ebe8e0;
   --accent:#1b6ef3;--link:#1457c4;--live:#1f9d48;
-  --serif:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --serif:var(--sans);
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 :root[data-theme=dark]{--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}
@@ -75,7 +75,7 @@ h2{font:700 1.75rem/1.15 var(--serif);letter-spacing:-.02em;margin:0}
 .facts b{display:block;font-weight:600;margin-bottom:2px}
 .facts span{color:var(--soft);font-size:.96rem}
 
-.os{display:grid;grid-template-columns:11rem minmax(0,1fr);column-gap:24px;border-top:1px solid var(--rule);padding:20px 0 26px}
+.os{display:grid;grid-template-columns:13rem minmax(0,1fr);column-gap:24px;border-top:1px solid var(--rule);padding:20px 0 26px}
 .os h3{font:600 1rem var(--sans);margin:0;padding-top:2px}
 .os h3 small{display:block;font:400 .78rem var(--mono);color:var(--soft);margin-top:3px}
 .os p{margin:0 0 10px}
@@ -137,7 +137,7 @@ footer p{margin:0 0 6px}
   <nav aria-label="Site">
     <a href="#install">Install</a>
     <a class="hide-s" href="#start">Quick start</a>
-    <a href="https://github.com/epawan/phonecam">GitHub</a>
+    <a href="https://github.com/epawan/phonecam">Source code</a>
     <button class="theme" type="button" id="theme">Theme</button>
   </nav>
 </header>
@@ -149,7 +149,7 @@ footer p{margin:0 0 6px}
     <h1>Your phone already has a better camera. <em>Use it.</em></h1>
     <p>PhoneCam turns an Android phone into a webcam for any video app on your computer, over a USB cable or your Wi-Fi. Free, MIT licensed, no watermark, no account.</p>
     <div class="cta">
-      <a class="btn" href="https://github.com/epawan/phonecam/releases/latest">Download the latest release</a>
+      <a class="btn" href="https://github.com/epawan/phonecam/releases/latest">Download PhoneCam</a>
       <a class="alt" href="#install">or install on Ubuntu, Debian or Fedora</a>
     </div>
   </div>
@@ -181,7 +181,7 @@ footer p{margin:0 0 6px}
 </div>
 
 <dl class="grid spec">
-  <div><dt>Links</dt><dd>USB (adb) or Wi-Fi (app)</dd></div>
+  <div><dt>Connection</dt><dd>USB cable or Wi-Fi</dd></div>
   <div><dt>Wi-Fi security</dt><dd>Paired once, encrypted</dd></div>
   <div><dt>Computer</dt><dd>Linux; Windows 10/11 x64</dd></div>
   <div><dt>Phone</dt><dd>Android 8.0 or later</dd></div>
@@ -204,10 +204,10 @@ footer p{margin:0 0 6px}
 <section class="grid" id="install" aria-labelledby="h-install">
   <div class="label"><span class="n">02</span><h2 id="h-install">Install</h2></div>
   <div class="body">
-    <p class="note">Install PhoneCam on the computer, then the app on the phone. Linux is the primary, tested platform.</p>
+    <p class="note">Install PhoneCam on your computer, then the app on your phone. Linux is the main, tested platform.</p>
 
     <div class="os">
-      <h3>Ubuntu and Debian<small>Install from the PhoneCam repository</small></h3>
+      <h3>Install on Ubuntu / Debian<small>Paste into a terminal</small></h3>
       <div>
         <div class="code"><pre>sudo install -d /etc/apt/keyrings
 curl -fsSL https://epawan.github.io/phonecam/key.gpg | sudo tee /etc/apt/keyrings/phonecam.gpg &gt;/dev/null
@@ -218,7 +218,7 @@ sudo apt update &amp;&amp; sudo apt install phonecam</pre></div>
     </div>
 
     <div class="os">
-      <h3>Fedora<small>Install from the PhoneCam repository</small></h3>
+      <h3>Install on Fedora<small>Paste into a terminal</small></h3>
       <div>
         <p class="note">Enable <a href="https://rpmfusion.org/Configuration">RPM Fusion Free</a> first; it provides <code>gstreamer1-plugin-libav</code> and <code>akmod-v4l2loopback</code>.</p>
         <div class="code"><pre>sudo curl -fsSL -o /etc/yum.repos.d/phonecam.repo https://epawan.github.io/phonecam/phonecam.repo
@@ -227,7 +227,7 @@ sudo dnf install phonecam akmod-v4l2loopback</pre></div>
     </div>
 
     <div class="os">
-      <h3>Windows<small>10 / 11, x64</small></h3>
+      <h3>Install on Windows<small>Windows 10 or 11, 64-bit</small></h3>
       <div>
         <p><span class="flag">New</span>Windows support is new and not yet widely tested. <a href="https://github.com/epawan/phonecam/issues">Reports are welcome.</a></p>
         <p>Download <code>PhoneCam-&lt;version&gt;-windows-x64.zip</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>, extract it and run <code>PhoneCam.exe</code>. On first run Windows asks once, with one admin prompt, to install the PhoneCam virtual camera. OBS is optional.</p>
@@ -236,12 +236,12 @@ sudo dnf install phonecam akmod-v4l2loopback</pre></div>
     </div>
 
     <div class="os">
-      <h3>Arch Linux<small>AUR</small></h3>
+      <h3>Install on Arch Linux<small>Coming soon</small></h3>
       <div><p>AUR package coming soon. Until then, use the Linux tarball from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>.</p></div>
     </div>
 
     <div class="os">
-      <h3>Android app<small>APK</small></h3>
+      <h3>Install the Android app<small>On your phone</small></h3>
       <div>
         <p>Install <code>PhoneCamRemote-&lt;version&gt;.apk</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>. It is what makes Wi-Fi work without Developer options.</p>
         <p class="note">Play Protect may warn about an app installed outside the Play Store; tap <em>More details</em>, then <em>Install anyway</em>.</p>
