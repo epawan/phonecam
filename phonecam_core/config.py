@@ -17,15 +17,20 @@ DEFAULTS = {
     "internal_device": "/dev/video11",   # legacy mode only
     "wifi": "",
     "wifi_tcpip_fallback": False,
-    "vcam_backend": "obs",   # Windows: obs | unitycapture
+    "app_wifi": True,            # use the PhoneCam app over Wi-Fi (discovery + app transport)
+    "app_addrs": [],             # manual "ip[:port]" phones, probed by unicast
+    "adb_wifi_standby": False,   # old wireless-debugging warm standby (adb connect / mdns every 10 s)
+    "vcam_backend": "auto",  # Windows: auto (bundled Unity Capture "PhoneCam", else OBS) | unitycapture | obs
     "cameras": [],
     "cameras_phone": "",
+    "rotation": 0,           # degrees clockwise applied on the desktop (0/90/180/270); output size never changes
 }
 RES_TO_SIZE = {"720p": "1280x720", "1080p": "1920x1080"}
 OUTPUT_SIZE = {"720p": (1280, 720), "1080p": (1920, 1080)}
 ALLOWED_FPS = (15, 24, 30)
 ALLOWED_BITRATES = ("2M", "3M", "4M", "6M", "8M", "12M", "16M")
 DECODERS = ("auto", "va", "sw")
+ROTATIONS = (0, 90, 180, 270)
 # index 0 = best.  (size, fps, bitrate)
 LADDER = [
     ("1920x1080", 30, "8M"),
@@ -57,8 +62,16 @@ def load_config():
 def save_config(cfg):
     p = osdeps.config_path()
     p.parent.mkdir(parents=True, exist_ok=True)
+    out = dict(cfg)
+    # The output device is never rewritten by the program (a one-off `start --device` once got persisted and
+    # left the GUI pointing at a device that did not exist).  Keep what is on disk; edit the file to change it.
+    try:
+        on_disk = json.loads(p.read_text()).get("device")
+    except (OSError, ValueError, AttributeError):
+        on_disk = None
+    out["device"] = on_disk or DEFAULTS["device"]
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2) + "\n")
+    tmp.write_text(json.dumps(out, indent=2) + "\n")
     tmp.replace(p)
 
 
@@ -99,12 +112,38 @@ def validate(changes, cameras=()):
         if changes["decoder"] not in DECODERS:
             return bad(f"decoder must be one of {DECODERS}", "decoder")
         new["decoder"] = changes["decoder"]
-    for key in ("adaptive", "prefer_usb", "paused"):
+    if "rotation" in changes:
+        r = changes["rotation"]
+        if isinstance(r, bool) or not isinstance(r, (int, str)) or str(r).strip() not in {str(x) for x in ROTATIONS}:
+            return bad(f"rotation must be one of {ROTATIONS}", "rotation")
+        new["rotation"] = int(str(r).strip())
+    for key in ("adaptive", "prefer_usb", "paused", "adb_wifi_standby", "app_wifi"):
         if key in changes:
             if not isinstance(changes[key], bool):
                 return bad(f"{key} must be true or false", key)
             new[key] = changes[key]
+    if "app_addrs" in changes:
+        addrs = changes["app_addrs"]
+        if (not isinstance(addrs, list) or len(addrs) > 8
+                or not all(isinstance(a, str) and valid_app_addr(a) for a in addrs)):
+            return bad("app_addrs must be a list of up to 8 'ip[:port]' or host names", "app_addrs")
+        new["app_addrs"] = list(dict.fromkeys(a.strip() for a in addrs))
     return new, None, None
+
+
+_IP_ADDR = re.compile(r"^[0-9.]{7,15}(:\d{1,5})?$")
+_HOST = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$")
+
+
+def valid_app_addr(a):
+    a = a.strip()
+    if _IP_ADDR.match(a):
+        host, _, port = a.partition(":")
+        parts = host.split(".")
+        return (len(parts) == 4 and all(p.isdigit() and int(p) < 256 for p in parts)
+                and (not port or 0 < int(port) < 65536))
+    host, _, port = a.partition(":")
+    return bool(_HOST.match(a)) and len(host) <= 253 and (not port or 0 < int(port) < 65536)
 
 
 def pick_fps(want, cameras, camera_id):

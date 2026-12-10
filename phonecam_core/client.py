@@ -38,3 +38,8 @@ def set_settings(**changes):
 
 def action(name):
     return request("/v2/action", {"action": name})
+
+
+def app_peers():
+    code, obj = request("/v2/app/peers")
+    return obj if code == 200 else None

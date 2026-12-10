@@ -46,6 +46,14 @@ def phone_id(serial):
     return _serialno_cache[serial]
 
 
+def whoami(serial):
+    """PhoneCam app device id of the phone behind this adb serial (WHOAMI broadcast), or None."""
+    out = run("-s", serial, "shell", "am", "broadcast", "-a", "com.phonecam.remote.WHOAMI",
+              "-n", "com.phonecam.remote/.IdReceiver", timeout=6)
+    m = re.search(r'data="([0-9a-f]{32})"', out)
+    return m.group(1) if m else None
+
+
 def mdns_addresses():
     addrs = []
     for line in run("mdns", "services").splitlines():

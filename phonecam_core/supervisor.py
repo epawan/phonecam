@@ -9,7 +9,7 @@ import time
 
 from . import VERSION, health, osdeps, transports
 from .adaptive import AdaptiveController, CapPolicy
-from .config import (LADDER, OUTPUT_SIZE, RESTART_FIELDS, WIFI_START_CAP, ceiling_level, effective_params,
+from .config import (LADDER, bitrate_bps, OUTPUT_SIZE, RESTART_FIELDS, WIFI_START_CAP, ceiling_level, effective_params,
                      save_config, validate)
 from .metrics import StreamMetrics
 from .phoneinfo import PhoneInfoPoller
@@ -20,14 +20,20 @@ NO_PACKET_S = 2.0
 PAUSE_STOP_S = 20.0
 USB_BACK_S = 3.0
 BAD_TRANSPORT_S = 5.0
+APP_BACKOFF_S = (2.0, 5.0, 10.0, 30.0)      # unreachable Wi-Fi phone: retry delays, reset on a fresh beacon
 
 
 class Supervisor:
     def __init__(self, cfg, source, backend, adb_backend, sink="v4l2sink", persist=True, preview=True,
-                 debug_faults=False, log=None, clock=time.monotonic, standby_interval=10.0, port=None):
+                 debug_faults=False, log=None, clock=time.monotonic, standby_interval=10.0, port=None, app=None):
         self.cfg, self.source, self.backend, self.adb = cfg, source, backend, adb_backend
         self.sink, self.persist, self.preview, self.debug_faults = sink, persist, preview, debug_faults
         self.clock = clock
+        self.app = app
+        self.pairing = None
+        self.remote_pause_shown = False
+        self._remote_change_t = -1e9
+        self.standby_interval = standby_interval
         self.port = port or osdeps.control_port()
         self.log = log or (lambda m: print(f"[phonecam] {m}", flush=True))
         self.lock = threading.RLock()
@@ -49,6 +55,7 @@ class Supervisor:
         self.phone = None
         self.forced_kind = None
         self.bad_serials = {}
+        self.app_backoff = {}      # device_id -> {"until", "step", "addr", "gone", "error", "unreachable"}
         self.session = None
         self.decoder = None
         self.gen = 0
@@ -89,11 +96,43 @@ class Supervisor:
         self.pump.start()
         self.poller = PhoneInfoPoller(self._shell, self._on_phone_info, self.clock)
         self.poller.start()
-        self.standby = transports.WarmStandby(self.adb, lambda: self.cfg, lambda: self.transport)
-        if self.source.name != "legacy":
-            self.standby.start()
+        self._sync_standby()
+        self._sync_app()
         self._thread = threading.Thread(target=self._main, daemon=True, name="supervisor")
         self._thread.start()
+
+    def _sync_standby(self):
+        """Start or stop the adb wireless-debugging warm standby to match cfg['adb_wifi_standby'] (default off)."""
+        want = bool(self.cfg.get("adb_wifi_standby")) and self.source.name != "legacy"
+        with self.lock:
+            cur = self.standby
+            if want and cur is None:
+                self.standby = transports.WarmStandby(self.adb, lambda: self.cfg, lambda: self.transport,
+                                                      interval=self.standby_interval)
+                self.standby.start()
+            elif not want and cur is not None:
+                cur.stop()
+                self.standby = None
+
+    def _sync_app(self):
+        """Discovery runs while app_wifi is on (and the source is not the legacy one)."""
+        if self.app is None:
+            return
+        self.app.sync(bool(self.cfg.get("app_wifi")) and self.source.name != "legacy")
+        if self.app.source.api_handler is None:
+            self.app.source.api_handler = self.api_call
+        if self.app.discovery and "app_addrs" in self.cfg:
+            self.app.discovery.probe_now()
+
+    def api_call(self, method, path, body):
+        """Same API as the control server (used by the phone's remote-UI tunnel)."""
+        from .control import handle_api
+        if path.split("?")[0] not in ("/v2/status", "/v2/set", "/v2/action"):      # no pairing over the tunnel
+            return 404, {"error": "not found"}
+        code, result = handle_api(self, method, path, body)
+        status = result if method == "GET" else result.get("status", {})
+        (status.get("app") or {}).get("pairing", {}).pop("number", None)
+        return code, result
 
     def stop(self):
         self.stopping = True
@@ -104,6 +143,11 @@ class Supervisor:
         for c in (self.poller, self.standby):
             if c:
                 c.stop()
+        self.standby = None
+        if self.pairing:
+            self.pairing.cancel()
+        if self.app:
+            self.app.stop()
         if self.pump:
             self.pump.stop()
         if self.output:
@@ -113,7 +157,7 @@ class Supervisor:
     def _make_output(self):
         kw = {}
         if self.backend.name == "av":
-            kw["backend"] = self.cfg.get("vcam_backend", "obs")
+            kw["backend"] = self.cfg.get("vcam_backend", "auto")
         prev = osdeps.preview_socket() if (self.preview and self.backend.name == "gst") else None
         return self.backend.Output(self.out_w, self.out_h, self.out_fps, device=self.cfg["device"],
                                    sink=self.sink, preview_path=prev, **kw)
@@ -151,12 +195,32 @@ class Supervisor:
             if {"res", "fps", "bitrate", "adaptive"} & set(diff):
                 self.adaptive.reset(level=ceiling_level(self.cfg), ceiling=ceiling_level(self.cfg))
                 self.adaptive.level = ceiling_level(self.cfg)
-        live = set(diff) - RESTART_FIELDS - {"prefer_usb"}
+        if "adb_wifi_standby" in diff:
+            self._sync_standby()
+        if {"app_wifi", "app_addrs"} & set(diff):
+            self._sync_app()
+        if "rotation" in diff:
+            self._apply_rotation(diff["rotation"])
+        live = set(diff) - RESTART_FIELDS - {"prefer_usb", "adb_wifi_standby", "app_wifi", "app_addrs", "rotation"}
         if live:
             self.request_restart("settings")
         if paused is not None:
             self.action("pause" if paused else "resume")
         return True, None, None, ("restart" if set(diff) & RESTART_FIELDS else "now")
+
+    def _apply_rotation(self, rotation):
+        """Rotation is applied in the running decoder: no session restart, the output size never changes."""
+        dec = self.decoder
+        setter = getattr(dec, "set_rotation", None)
+        if setter is None:
+            if dec is not None:
+                self.request_restart("settings")
+            return
+        try:
+            setter(rotation)
+        except Exception as e:      # noqa: BLE001 - fall back to a fresh decoder
+            self.log(f"live rotation failed ({e}); restarting the decoder")
+            self.request_restart("settings")
 
     def action(self, name):
         if name == "pause":
@@ -246,6 +310,10 @@ class Supervisor:
         if not ts:
             self.phone = None
             return None
+        self._update_app_backoff(now)
+        ts = [t for t in ts if not self._app_waiting(t.serial, now)]
+        if not ts:
+            return None
         good = [t for t in ts if t.serial not in self.bad_serials] or ts
         cur = self.transport
         if (cur and not self.cfg["prefer_usb"] and self.forced_kind is None
@@ -291,6 +359,36 @@ class Supervisor:
     def _effective_level(self):
         return max(ceiling_level(self.cfg), self.adaptive.level, self.caps.cap)
 
+    # ---------------- Wi-Fi app connect backoff ----------------
+    def _app_peer(self, did):
+        d = self.app.discovery if self.app else None
+        return d.peer(did) if d else None
+
+    def _app_failed(self, serial, err, now):
+        if not serial.startswith("app:"):
+            return
+        did = serial[4:]
+        b = self.app_backoff.get(did)
+        step = min(b["step"] + 1, len(APP_BACKOFF_S) - 1) if b else 0
+        p = self._app_peer(did)
+        low = err.lower()
+        self.app_backoff[did] = {"until": now + APP_BACKOFF_S[step], "step": step, "gone": False,
+                                 "addr": (p.addr, p.port) if p else None, "error": err,
+                                 "unreachable": "cannot connect" in low or "timed out" in low or "tls handshake" in low}
+
+    def _update_app_backoff(self, now):
+        """A fresh beacon (the phone went quiet then reappeared, or moved address) resets the backoff."""
+        for did, b in list(self.app_backoff.items()):
+            p = self._app_peer(did)
+            if p is None:
+                b["gone"] = True
+            elif b["gone"] or (b["addr"] and (p.addr, p.port) != b["addr"]):
+                del self.app_backoff[did]
+
+    def _app_waiting(self, serial, now):
+        b = self.app_backoff.get(serial[4:]) if serial.startswith("app:") else None
+        return bool(b) and now < b["until"]
+
     def _run_session(self, t):
         now = self.clock()
         prev = self.transport
@@ -303,7 +401,7 @@ class Supervisor:
         self.pump.set_gen(g)
         self.pump.set_hint(FAILOVER, "Reconnecting…" if self.had_stream else "Starting…")
         if prev is None or prev.kind != t.kind:
-            if t.kind == "wifi":
+            if transports.is_wifi(t.kind):
                 self.adaptive.reset(level=max(self.adaptive.level, WIFI_START_CAP))
             else:
                 self.adaptive.reset(level=ceiling_level(self.cfg))
@@ -319,6 +417,7 @@ class Supervisor:
             sess = self.source.open(t.serial, params, self.cfg["camera"], self.log)
         except StreamError as e:
             self.bad_serials[t.serial] = now
+            self._app_failed(t.serial, str(e), now)
             self.event("session_failed", f"{t.kind} start failed: {e}")
             if "camera" in str(e).lower():
                 self.extra_reasons = ["camera_busy"]
@@ -332,6 +431,11 @@ class Supervisor:
             self.wake.clear()
             return
         self.extra_reasons = []
+        if t.serial.startswith("app:"):
+            self.app_backoff.pop(t.serial[4:], None)
+        if hasattr(sess, "on_info"):
+            sess.on_info = self._on_phone_info      # the app reports battery/thermal itself
+        self.remote_pause_shown = False
         self.metrics.reset(now)
         self.adaptive.note_restart(self.clock())
         self.params = dict(params, size_actual="%dx%d" % sess.size)
@@ -365,11 +469,19 @@ class Supervisor:
     def _make_decoder(self, sess, g):
         cb = lambda buf: self._on_frame(buf, g)      # noqa: E731
         if getattr(sess, "raw", False):
-            dec = self.backend.V4l2Decoder(sess.device, self.out_w, self.out_h, cb)
+            dec = self.backend.V4l2Decoder(sess.device, self.out_w, self.out_h, cb, rotation=self._rotation())
         else:
-            dec = self.backend.Decoder(self.out_w, self.out_h, self.cfg["decoder"], cb, self.metrics.on_decode_ms)
+            dec = self.backend.Decoder(self.out_w, self.out_h, self.cfg["decoder"], cb, self.metrics.on_decode_ms,
+                                       rotation=self._rotation())
         dec.start()
         return dec
+
+    def _rotation(self):
+        try:
+            r = int(self.cfg.get("rotation", 0) or 0)
+        except (TypeError, ValueError):
+            r = 0
+        return r if r in (0, 90, 180, 270) else 0
 
     def _on_frame(self, buf, g):
         if g != self.gen:
@@ -435,13 +547,23 @@ class Supervisor:
                 return "eof"
             if not sess.alive():
                 return "server_exit"
-            if not raw and now - self.last_packet_t > NO_PACKET_S:
+            remote = bool(getattr(sess, "remote_paused", False))
+            if remote != self.remote_pause_shown:
+                self.remote_pause_shown = remote
+                self._remote_change_t = now
+                self.last_packet_t = now
+                self.pump.set_paused(remote or self.paused)
+                self.event("phone_paused" if remote else "phone_resumed",
+                           "Paused on the phone" if remote else "Resumed on the phone")
+            if not raw and not remote and now - self.last_packet_t > NO_PACKET_S:
                 return "no_packets"
             if self.paused and self.paused_at is not None and now - self.paused_at > PAUSE_STOP_S:
                 self.event("pause_idle", "Paused for 20 s: stopping the phone camera")
                 return "pause_idle"
             try:
-                bad = dec.poll()
+                # no frames are expected while the phone is paused (and for a moment after it resumes)
+                skip_poll = remote or now - self._remote_change_t < 3.5
+                bad = None if skip_poll else dec.poll()
             except Exception as e:     # noqa: BLE001
                 bad = f"error:{e}"
             if bad:
@@ -455,11 +577,12 @@ class Supervisor:
             for w in self.metrics.drain():
                 self.last_window = w
                 self.adaptive.on_window(w)
-            r = self._policy(now)
+            r = self._policy(now, sess)
             if r:
                 return r
             # prefer USB again once it has been back for a while
-            if t.kind == "wifi" and self.cfg["prefer_usb"] and self.forced_kind != "wifi" and now >= self._next_usb_scan:
+            if (transports.is_wifi(t.kind) and self.cfg["prefer_usb"] and self.forced_kind != "wifi"
+                    and now >= self._next_usb_scan):
                 self._next_usb_scan = now + 1.0
                 usb = any(x.kind == "usb" and x.phone == t.phone for x in transports.scan(self.adb))
                 if not usb:
@@ -471,7 +594,18 @@ class Supervisor:
                     self.event("usb_back", "USB is back: switching from Wi-Fi")
                     return "usb_back"
 
-    def _policy(self, now):
+    def _live_bitrate(self, sess, new_params):
+        """Bitrate-only change on a session that can change it live: no restart."""
+        old = {k: self.params[k] for k in ("size", "fps", "bitrate")}
+        if (new_params["size"], new_params["fps"]) != (old["size"], old["fps"]) or new_params["bitrate"] == old["bitrate"]:
+            return False
+        if not hasattr(sess, "set_bitrate") or not sess.set_bitrate(bitrate_bps(new_params["bitrate"])):
+            return False
+        self.params.update(bitrate=new_params["bitrate"])
+        self.event("adapt_live", f"bitrate -> {new_params['bitrate']} (no restart)")
+        return True
+
+    def _policy(self, now, sess=None):
         """Adaptive and cap decisions.  Returns a restart reason or None."""
         with self.lock:
             info, new_info = self.phone_info, self._info_new
@@ -488,10 +622,16 @@ class Supervisor:
                 old = {k: self.params[k] for k in ("size", "fps", "bitrate")}
                 self.applied_cap = self.caps.cap
                 if new_params != old:
+                    if sess is not None and self._live_bitrate(sess, new_params):
+                        return None
                     return "cap"
         if self.cfg["adaptive"]:
             lvl, why = self.adaptive.decision(now, self.caps.cap)
             if lvl is not None:
+                if sess is not None and why in ("down", "up") and self._live_bitrate(
+                        sess, effective_params(self.cfg, self.adaptive.level, self.caps.cap)):
+                    self.adaptive.note_restart(now)
+                    return None
                 self.event("adapt_" + why, f"quality level -> L{max(lvl, self.caps.cap)}")
                 return "adapt_" + why
         return None
@@ -526,7 +666,8 @@ class Supervisor:
         standby = None
         if t and t.kind == "usb":
             try:
-                standby = next((x.serial for x in transports.scan(self.adb) if x.kind == "wifi" and x.phone == t.phone), None)
+                standby = next((x.serial for x in transports.scan(self.adb)
+                                if transports.is_wifi(x.kind) and x.phone == t.phone), None)
             except Exception:      # noqa: BLE001
                 standby = None
         p = self.params or {}
@@ -538,17 +679,19 @@ class Supervisor:
                      "battery_temp_c": info.get("battery_temp_c"), "thermal_status": info.get("thermal_status"),
                      "thermal_label": info.get("thermal_label"), "age_s": round(now - info.get("t", now), 1),
                      "badge": self.caps.badge}
-        via = {"usb": "USB", "wifi": "Wi-Fi"}.get(t.kind) if t else None
+        via = {"usb": "USB", "wifi": "Wi-Fi", "app": "Wi-Fi"}.get(t.kind) if t else None
+        via_label = {"usb": "USB", "wifi": "Wi-Fi (adb)", "app": "Wi-Fi (app)"}.get(t.kind) if t else None
         pm = self.pump.pushes if pump else {}
         return {
             "api": 2, "version": VERSION, "state": state,
             "status": state,                                    # v1 name
             "transport": {"kind": t.kind if t else None, "serial": t.serial if t else None, "standby_wifi": standby},
             "settings": {k: cfg[k] for k in ("camera", "res", "fps", "bitrate", "adaptive", "prefer_usb",
-                                             "output_res", "decoder")},
+                                             "output_res", "decoder", "adb_wifi_standby", "app_wifi", "app_addrs")}
+            | {"rotation": self._rotation()},
             "stream": {"level": level, "cap": self.caps.cap, "cap_reason": self.caps.reason,
                        "size": p.get("size_actual") or p.get("size"), "fps_target": p.get("fps"),
-                       "bitrate": p.get("bitrate"), "decoder": label,
+                       "bitrate": p.get("bitrate"), "decoder": label, "hw_decode": _hw_info(),
                        "since_s": round(now - self.session_started, 1) if (sess and self.session_started) else 0},
             "output": {"device": cfg["device"] if self.backend.name == "gst" else "virtual camera",
                        "size": f"{self.out_w}x{self.out_h}", "fps": self.out_fps,
@@ -559,13 +702,102 @@ class Supervisor:
                        "fps_out": round(w["fps_out"], 1) if w else None,
                        "latency_ms_p50": _r(w and w["latency_ms_p50"]), "latency_ms_p95": _r(w and w["latency_ms_p95"]),
                        "stalls_5s": w["stalls"] if w else 0, "decode_ms_p95": _r(w and w["decode_ms_p95"]),
-                       "last_gap_ms": self.last_gap_ms, "session_restarts": self.session_restarts,
+                       "rtt_ms": getattr(sess, "rtt_ms", None), "last_gap_ms": self.last_gap_ms, "session_restarts": self.session_restarts,
                        "events": self.events.list()},
             "phone": phone,
             "cameras": cfg.get("cameras", []),
             "camera": cfg["camera"], "res": cfg["res"], "fps": cfg["fps"], "bitrate": cfg["bitrate"],
-            "via": via, "paused": paused, "preview": bool(self.preview and self.backend.name == "gst"),
+            "via": via, "via_label": via_label, "paused": paused,
+            "app": self._app_block(now), "preview": bool(self.preview and self.backend.name == "gst"),
         }
+
+
+def _hw_info():
+    """VA-API probe verdict for /v2/status (see hwdecode.py)."""
+    try:
+        from . import hwdecode
+        return hwdecode.info()
+    except Exception:      # noqa: BLE001
+        return {"verdict": "unknown", "detail": "", "probe_enabled": False}
+
+
+def _app_block(self, now):
+    app = self.app
+    if app is None:
+        return {"enabled": False, "peers": [], "pairing": {"state": "idle", "device": "", "error": None}}
+    return {"enabled": app.enabled, "peers": self.app_peers(),
+            "pairing": self.pairing.snapshot() if self.pairing else {"state": "idle", "device": "", "error": None}}
+
+
+def app_peers(self):
+    """Discovered phones plus paired ones not currently seen: [{id,name,addr,paired,pair_open,busy,last_seen_s}]."""
+    app = self.app
+    if app is None:
+        return []
+    now = app.discovery.clock() if app.discovery else 0
+    peers = app.discovery.peers() if app.discovery else {}
+    paired = app.store.phones()
+    out = []
+    backoff = getattr(self, "app_backoff", {})
+    for did, p in peers.items():
+        b = backoff.get(did) if did in paired else None
+        out.append({"id": did, "name": p.name or paired.get(did, {}).get("name", ""), "addr": p.addr, "port": p.port,
+                    "paired": did in paired, "pair_open": p.pair_open, "busy": p.busy,
+                    "last_seen_s": round(now - p.last_seen, 1),
+                    "unreachable": bool(b and b["unreachable"]), "error": b["error"] if b else None,
+                    "retry_in_s": max(0.0, round(b["until"] - self.clock(), 1)) if b else None})
+    for did, p in paired.items():
+        if did not in peers:
+            out.append({"id": did, "name": p.get("name", ""), "addr": p.get("addr"), "port": p.get("port"),
+                        "paired": True, "pair_open": False, "busy": False, "last_seen_s": None,
+                    "unreachable": False, "error": None, "retry_in_s": None})
+    return out
+
+
+def app_start_pair(self, device_id=None, addr=None, *, compare=False):
+    """-> (ok, error).  Starts the pairing job against a discovered phone or a manual address."""
+    from .app_proto import app_port
+    from .discovery import split_addr
+    from .pairing import PairingJob
+    if self.app is None or not self.cfg.get("app_wifi", True):
+        return False, "Wi-Fi via the PhoneCam app is off"
+    if self.pairing is None:
+        self.pairing = PairingJob(self.app.store)
+    host, port = None, None
+    if device_id:
+        p = (self.app.discovery.peer(device_id) if self.app.discovery else None)
+        if p:
+            host, port = p.addr, p.port
+        else:
+            return False, "phone not found: open PhoneCam on the phone"
+    elif addr:
+        host, port = split_addr(addr, app_port())
+    else:
+        return False, "device_id or addr required"
+    return self.pairing.start(host, port, compare=compare)
+
+
+def app_pair_code(self, code):
+    if self.pairing is None:
+        return False, "no pairing in progress"
+    return self.pairing.submit_code(code)
+
+
+def app_pair_cancel(self):
+    if self.pairing:
+        self.pairing.cancel()
+    return True
+
+
+def app_unpair(self, device_id):
+    if self.app is None:
+        return []
+    return self.app.store.remove(device_id)
+
+
+Supervisor._app_block, Supervisor.app_peers = _app_block, app_peers
+Supervisor.app_start_pair, Supervisor.app_pair_code = app_start_pair, app_pair_code
+Supervisor.app_pair_cancel, Supervisor.app_unpair = app_pair_cancel, app_unpair
 
 
 def _r(v):

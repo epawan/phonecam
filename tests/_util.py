@@ -14,6 +14,7 @@ _TMP = tempfile.mkdtemp(prefix="phonecam-test-")
 os.environ["PHONECAM_CONFIG_DIR"] = os.path.join(_TMP, "config")
 os.environ["PHONECAM_RUNTIME_DIR"] = os.path.join(_TMP, "run")
 os.environ.setdefault("PHONECAM_PORT", "0")
+os.environ["PHONECAM_HWPROBE"] = "0"      # tests never run the VA-API probe (it can hang a GPU driver)
 
 
 def fixture(name):

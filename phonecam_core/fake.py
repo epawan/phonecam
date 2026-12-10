@@ -32,6 +32,48 @@ def _split_config(au):
     return b"", au
 
 
+def _x264_access_units(w, h, fps, bitrate, stop):
+    """Yield server_session.Packets from videotestsrc ! x264enc: a config packet, then access units.
+    `stop()` is polled every 0.5 s; the generator ends (and the pipeline is torn down) when it returns True."""
+    import gi
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+    Gst.init(None)
+    pipe = Gst.parse_launch(
+        f"videotestsrc is-live=true pattern=ball ! video/x-raw,width={w},height={h},framerate={fps}/1 "
+        f"! x264enc tune=zerolatency speed-preset=ultrafast key-int-max=30 bitrate={max(100, bitrate // 1000)} "
+        f"! h264parse config-interval=-1 ! video/x-h264,stream-format=byte-stream,alignment=au "
+        f"! appsink name=out sync=false max-buffers=8 drop=false")
+    sink = pipe.get_by_name("out")
+    try:
+        pipe.set_state(Gst.State.PLAYING)
+        first = True
+        base = None
+        while True:
+            sample = sink.emit("try-pull-sample", 500 * Gst.MSECOND)
+            if sample is None:
+                if stop():
+                    return
+                continue
+            buf = sample.get_buffer()
+            ok, mi = buf.map(Gst.MapFlags.READ)
+            data = bytes(mi.data)
+            buf.unmap(mi)
+            pts = buf.pts if buf.pts != Gst.CLOCK_TIME_NONE else 0
+            if base is None:
+                base = pts
+            pts_us = max(0, (pts - base) // 1000)
+            key = not buf.has_flags(Gst.BufferFlags.DELTA_UNIT)
+            if first and key:
+                cfg, data = _split_config(data)
+                if cfg:
+                    yield Packet(0, False, True, cfg)
+                first = False
+            yield Packet(pts_us, key, False, data)
+    finally:
+        pipe.set_state(Gst.State.NULL)
+
+
 class FakePhone:
     def __init__(self, port=0, w=1280, h=720, fps=30, bitrate=4_000_000):
         self.w, self.h, self.fps, self.bitrate = w, h, fps, bitrate
@@ -89,51 +131,23 @@ class FakePhone:
             threading.Thread(target=self._serve, args=(c,), daemon=True, name="fakephone-client").start()
 
     def _serve(self, c):
-        import gi
-        gi.require_version("Gst", "1.0")
-        from gi.repository import Gst
-        Gst.init(None)
         self.sessions += 1
         fps = self.slow_fps or self.fps
-        pipe = Gst.parse_launch(
-            f"videotestsrc is-live=true pattern=ball ! video/x-raw,width={self.w},height={self.h},framerate={fps}/1 "
-            f"! x264enc tune=zerolatency speed-preset=ultrafast key-int-max=30 bitrate={max(100, self.bitrate // 1000)} "
-            f"! h264parse config-interval=-1 ! video/x-h264,stream-format=byte-stream,alignment=au "
-            f"! appsink name=out sync=false max-buffers=8 drop=false")
-        sink = pipe.get_by_name("out")
+
+        def gone():
+            if self._stop:
+                return True
+            with self.lock:
+                return c not in self.clients
         try:
             c.sendall(b"\x00" + struct.pack(">III", CODEC_H264, self.w, self.h))
-            pipe.set_state(Gst.State.PLAYING)
-            first = True
-            base = None
-            while not self._stop:
-                sample = sink.emit("try-pull-sample", 500 * Gst.MSECOND)
-                if sample is None:
-                    with self.lock:
-                        if c not in self.clients:
-                            return
-                    continue
-                buf = sample.get_buffer()
-                ok, mi = buf.map(Gst.MapFlags.READ)
-                data = bytes(mi.data)
-                buf.unmap(mi)
-                pts = buf.pts if buf.pts != Gst.CLOCK_TIME_NONE else 0
-                if base is None:
-                    base = pts
-                pts_us = max(0, (pts - base) // 1000)
+            for pkt in _x264_access_units(self.w, self.h, fps, self.bitrate, gone):
                 while time.monotonic() < self.stall_until:
                     time.sleep(0.02)
-                key = not buf.has_flags(Gst.BufferFlags.DELTA_UNIT)
-                if first and key:
-                    cfg, data = _split_config(data)
-                    if cfg:
-                        c.sendall(build_packet(Packet(0, False, True, cfg)))
-                    first = False
-                c.sendall(build_packet(Packet(pts_us, key, False, data)))
+                c.sendall(build_packet(pkt))
         except OSError:
             pass
         finally:
-            pipe.set_state(Gst.State.NULL)
             with self.lock:
                 if c in self.clients:
                     self.clients.remove(c)
