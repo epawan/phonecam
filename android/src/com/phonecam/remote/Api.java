@@ -20,7 +20,24 @@ public final class Api {
 
     private Api() { }
 
+    /** 127.0.0.1 first (USB / adb reverse); over Wi-Fi the request goes through the authenticated app session. */
     public static Api call(String method, String path, String body) {
+        Api r = direct(method, path, body);
+        CamService s = CamService.instance;
+        if (r.code == UNREACHABLE && s != null) {
+            JSONObject res = s.tunnel(method, path, body);
+            if (res != null) {
+                Api t = new Api();
+                t.code = res.optInt("code", 200);
+                t.json = res.optJSONObject("body");
+                if (t.code >= 400) t.error = t.json != null ? t.json.optString("error", "Error " + t.code) : "Error " + t.code;
+                return t;
+            }
+        }
+        return r;
+    }
+
+    private static Api direct(String method, String path, String body) {
         Api r = new Api();
         HttpURLConnection c = null;
         try {

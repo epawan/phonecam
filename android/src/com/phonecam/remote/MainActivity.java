@@ -28,10 +28,13 @@ import java.util.concurrent.Executors;
  * so 127.0.0.1:7748 here reaches it over USB or wireless adb. Talks control API v2 and falls
  * back to v1 (/status, /set) when the laptop is older.
  *
- * No inner/anonymous classes and no R class: d8 34 + javac 21 crash on them. Resources are
- * looked up by name (see Ui.res); click handlers are lambdas.
+ * Main screen: one status line, the big actions (Wi-Fi camera, Pause, Switch, Rotate, Preview) and a
+ * collapsible Details section with the numbers (link, phone, quality, events, pairing).
+ *
+ * No inner/anonymous classes, lambdas or R class: d8 34 + javac 21 crash on them. Resources are
+ * looked up by name (see Ui.res); every callback is a top-level class (UiTask, UiPost, PreviewCb).
  */
-public class MainActivity extends Activity implements Runnable {
+public class MainActivity extends Activity implements Runnable, PairUi {
     private static final int POLL_MS = 1000;
 
     private static final int BG = Color.parseColor("#121316");
@@ -53,10 +56,15 @@ public class MainActivity extends Activity implements Runnable {
     private JSONObject st;
     private boolean v1, polling, inFlight, updating;
 
-    private LinearLayout content, empty;
-    private TextView chip, subText, transportText, pauseLabel, camLabel;
-    private ImageView transportIcon, pauseIcon;
-    private View pauseBtn, camBtn;
+    private LinearLayout content, details;
+    private TextView statusLine, subText, pauseLabel, camLabel, rotateLabel, previewLabel, detailsToggle;
+    private View statusDot;
+    private ImageView pauseIcon;
+    private View pauseBtn, camBtn, rotateBtn, previewBtn;
+    private FrameLayout previewBox;
+    private android.view.TextureView previewView;
+    private TextView previewNote;
+    private boolean resumed;
     private TextView delayVal, fpsVal, stallVal, levelLine, reasonsText;
     private Sparkline spark;
     private TextView battText, tempText, thermBadge, capText;
@@ -64,11 +72,11 @@ public class MainActivity extends Activity implements Runnable {
     private Switch autoSwitch;
     private LinearLayout manualBox;
     private TextView eventsText;
-    private TextView emptyText;
 
     @Override public void run() {
         if (!polling) return;
         poll();
+        refreshWifiCard();
         ui.postDelayed(this, POLL_MS);
     }
 
@@ -85,36 +93,62 @@ public class MainActivity extends Activity implements Runnable {
         root.setPadding(p, dp(20), p, dp(24));
         sv.addView(root);
 
+        Store.init(this);
         TextView title = Ui.text(this, "PhoneCam", 24, TEXT, true);
         title.setPadding(dp(4), 0, 0, dp(12));
         root.addView(title);
 
-        // Empty state (laptop unreachable)
-        empty = col();
-        empty.setGravity(Gravity.CENTER);
-        empty.setPadding(dp(24), dp(80), dp(24), dp(24));
-        empty.addView(Ui.icon(this, "ic_link_off", 56, MUTED));
-        emptyText = Ui.text(this, "", 15, MUTED, false);
-        emptyText.setGravity(Gravity.CENTER);
-        emptyText.setPadding(0, dp(16), 0, 0);
-        empty.addView(emptyText);
-        root.addView(empty);
+        buildHero(root);
+        buildPreview(root);
+        buildPrimary(root);
+        buildActions(root);
 
+        detailsToggle = Ui.text(this, "", 15, accent, true);
+        detailsToggle.setGravity(Gravity.CENTER);
+        detailsToggle.setMinimumHeight(dp(48));
+        detailsToggle.setClickable(true);
+        detailsToggle.setContentDescription("Show or hide details");
+        detailsToggle.setOnClickListener(new UiTask(this, UiTask.DETAILS));
+        root.addView(detailsToggle, new LinearLayout.LayoutParams(-1, -2));
+
+        details = col();
+        details.setPadding(0, dp(8), 0, 0);
+        root.addView(details);
+        buildWifiCard(details);
         content = col();
-        root.addView(content);
-        buildHeader();
-        buildActions();
+        details.addView(content);
         buildLink();
         buildPhone();
         buildQuality();
         buildEvents();
+        showDetails(Store.flag("details"));
 
         setContentView(sv);
-        showEmpty("Connecting to laptop...");
+        showEmpty();
     }
 
-    @Override protected void onResume() { super.onResume(); polling = true; ui.post(this); }
-    @Override protected void onPause() { super.onPause(); polling = false; ui.removeCallbacks(this); }
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        polling = true;
+        ui.post(this);
+        Store.init(this);
+        CamService s = CamService.instance;
+        if (s != null) s.ui = this;
+        refreshWifiCard();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        resumed = false;
+        polling = false;
+        ui.removeCallbacks(this);
+        CamService s = CamService.instance;
+        if (s != null) {
+            s.setPreview(null);         // preview only while the app is visible
+            if (s.ui == this) s.ui = null;
+        }
+    }
     @Override protected void onDestroy() { super.onDestroy(); io.shutdownNow(); }
 
     // ---------- layout ----------
@@ -134,13 +168,15 @@ public class MainActivity extends Activity implements Runnable {
         return l;
     }
 
-    private LinearLayout card() {
+    private LinearLayout card() { return cardIn(content); }
+
+    private LinearLayout cardIn(LinearLayout parent) {
         LinearLayout c = col();
         c.setBackground(Ui.shape(this, CARD, 16));
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(12);
-        content.addView(c, lp);
+        parent.addView(c, lp);
         return c;
     }
 
@@ -154,63 +190,96 @@ public class MainActivity extends Activity implements Runnable {
         return r;
     }
 
-    private void buildHeader() {
-        LinearLayout c = card();
+    private void buildHero(LinearLayout root) {
+        LinearLayout c = cardIn(root);
         LinearLayout r = rowL();
-        chip = Ui.text(this, "", 16, Color.BLACK, true);
-        chip.setPadding(dp(14), dp(7), dp(14), dp(7));
-        r.addView(chip);
-        View sp = new View(this);
-        r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-        transportIcon = Ui.icon(this, "ic_usb", 20, TEXT);
-        r.addView(transportIcon);
-        transportText = Ui.text(this, "", 14, TEXT, true);
-        transportText.setPadding(dp(6), 0, 0, 0);
-        r.addView(transportText);
+        statusDot = new View(this);
+        statusDot.setBackground(Ui.oval(MUTED));
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(12), dp(12));
+        dl.setMarginEnd(dp(10));
+        r.addView(statusDot, dl);
+        statusLine = Ui.text(this, "", 20, TEXT, true);
+        r.addView(statusLine, new LinearLayout.LayoutParams(0, -2, 1f));
         c.addView(r);
         subText = Ui.text(this, "", 13, MUTED, false);
-        subText.setPadding(dp(2), dp(10), 0, 0);
+        subText.setPadding(dp(22), dp(6), 0, 0);
         c.addView(subText);
     }
 
-    private void buildActions() {
+    private void buildPreview(LinearLayout root) {
+        previewBox = new FrameLayout(this);
+        previewBox.setBackground(Ui.shape(this, CARD, 16));
+        previewBox.setPadding(dp(12), dp(12), dp(12), dp(12));
+        previewNote = Ui.text(this, "", 14, MUTED, false);
+        previewNote.setGravity(Gravity.CENTER);
+        previewNote.setMinimumHeight(dp(64));
+        previewBox.addView(previewNote, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(12);
+        root.addView(previewBox, lp);
+        previewBox.setVisibility(View.GONE);
+    }
+
+    private void buildPrimary(LinearLayout root) {
+        wifiBtn = button("Start Wi-Fi camera", new UiTask(this, UiTask.WIFI_START_STOP));
+        wifiBtn.setTextSize(16);
+        wifiBtn.setMinimumHeight(dp(56));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(16);
+        root.addView(wifiBtn, lp);
+    }
+
+    private void buildActions(LinearLayout root) {
         LinearLayout r = rowL();
-        r.setGravity(Gravity.CENTER);
+        r.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
-        rl.bottomMargin = dp(12);
-        content.addView(r, rl);
+        rl.bottomMargin = dp(8);
+        root.addView(r, rl);
 
-        LinearLayout a = col();
-        a.setGravity(Gravity.CENTER_HORIZONTAL);
-        pauseBtn = circle(72);
-        pauseIcon = Ui.icon(this, "ic_pause", 32, Color.WHITE);
-        ((FrameLayout) pauseBtn).addView(pauseIcon, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+        pauseBtn = circle();
+        pauseIcon = Ui.icon(this, "ic_pause", 28, Color.WHITE);
+        ((FrameLayout) pauseBtn).addView(pauseIcon, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER));
         pauseBtn.setContentDescription("Pause or resume camera");
-        pauseBtn.setOnClickListener(v -> togglePause());
-        a.addView(pauseBtn, new LinearLayout.LayoutParams(dp(72), dp(72)));
-        pauseLabel = Ui.text(this, "Pause", 13, TEXT, false);
-        pauseLabel.setPadding(0, dp(6), 0, 0);
-        a.addView(pauseLabel);
-        r.addView(a, new LinearLayout.LayoutParams(0, -2, 1f));
+        pauseBtn.setOnClickListener(new UiTask(this, UiTask.TOGGLE_PAUSE));
+        pauseLabel = action(r, pauseBtn, "Pause");
 
-        LinearLayout b = col();
-        b.setGravity(Gravity.CENTER_HORIZONTAL);
-        camBtn = circle(56);
+        camBtn = circle();
         ((FrameLayout) camBtn).addView(Ui.icon(this, "ic_switch_camera", 26, TEXT),
                 new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
         camBtn.setBackground(Ui.oval(CARD_HI));
         camBtn.setContentDescription("Switch camera");
-        camBtn.setOnClickListener(v -> switchCamera());
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(56), dp(56));
-        cp.topMargin = dp(8);
-        b.addView(camBtn, cp);
-        camLabel = Ui.text(this, "Switch camera", 13, TEXT, false);
-        camLabel.setPadding(0, dp(14), 0, 0);
-        b.addView(camLabel);
-        r.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        camBtn.setOnClickListener(new UiTask(this, UiTask.SWITCH_CAMERA));
+        camLabel = action(r, camBtn, "Switch");
+
+        rotateBtn = circle();
+        ((FrameLayout) rotateBtn).addView(Ui.icon(this, "ic_rotate", 26, TEXT),
+                new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        rotateBtn.setBackground(Ui.oval(CARD_HI));
+        rotateBtn.setContentDescription("Rotate the picture by 90 degrees");
+        rotateBtn.setOnClickListener(new UiTask(this, UiTask.ROTATE));
+        rotateLabel = action(r, rotateBtn, "Rotate");
+
+        previewBtn = circle();
+        ((FrameLayout) previewBtn).addView(Ui.icon(this, "ic_eye", 26, TEXT),
+                new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        previewBtn.setContentDescription("Show or hide the camera preview");
+        previewBtn.setOnClickListener(new UiTask(this, UiTask.PREVIEW));
+        previewLabel = action(r, previewBtn, "Preview");
     }
 
-    private FrameLayout circle(int sizeDp) {
+    private TextView action(LinearLayout row, View btn, String label) {
+        LinearLayout a = col();
+        a.setGravity(Gravity.CENTER_HORIZONTAL);
+        a.addView(btn, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        TextView t = Ui.text(this, label, 13, TEXT, false);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(6), 0, 0);
+        a.addView(t);
+        row.addView(a, new LinearLayout.LayoutParams(0, -2, 1f));
+        return t;
+    }
+
+    private FrameLayout circle() {
         FrameLayout f = new FrameLayout(this);
         f.setBackground(Ui.oval(accent));
         f.setClickable(true);
@@ -287,9 +356,7 @@ public class MainActivity extends Activity implements Runnable {
         autoSwitch = new Switch(this);
         autoSwitch.setContentDescription("Auto quality");
         autoSwitch.setMinimumHeight(dp(48));
-        autoSwitch.setOnCheckedChangeListener((v, on) -> {
-            if (!updating) send("adaptive", on);
-        });
+        autoSwitch.setOnCheckedChangeListener(new UiTask(this, UiTask.AUTO));
         r.addView(autoSwitch);
         c.addView(r);
 
@@ -318,7 +385,7 @@ public class MainActivity extends Activity implements Runnable {
             t.setClickable(true);
             t.setContentDescription(key + " " + labels[i]);
             final String val = vals[i];
-            t.setOnClickListener(v -> send(key, "fps".equals(key) ? (Object) Integer.valueOf(val) : val));
+            t.setOnClickListener(new UiTask(this, UiTask.SEND, key, val));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1f);
             if (i > 0) lp.setMarginStart(dp(6));
             r.addView(t, lp);
@@ -337,20 +404,226 @@ public class MainActivity extends Activity implements Runnable {
         c.addView(eventsText);
     }
 
+    // ---------- Wi-Fi camera (PhoneCam app streams by itself) ----------
+
+    private LinearLayout wifiBox, pairedBox;
+    private TextView wifiState, wifiBtn, wifiPairBtn;
+    private android.app.Dialog pairDialog;
+
+    private TextView button(String label, UiTask t) {
+        TextView b = Ui.text(this, label, 14, Color.BLACK, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setMinimumHeight(dp(48));
+        b.setBackground(Ui.shape(this, accent, 12));
+        b.setClickable(true);
+        b.setOnClickListener(t);
+        return b;
+    }
+
+    private void buildWifiCard(LinearLayout root) {
+        wifiBox = cardIn(root);
+        cardTitle(wifiBox, "ic_wifi", "WI-FI CAMERA AND PAIRED COMPUTERS");
+        wifiState = Ui.text(this, "", 14, TEXT, false);
+        wifiState.setPadding(0, dp(10), 0, dp(8));
+        wifiBox.addView(wifiState);
+        wifiPairBtn = button("Pair new computer", new UiTask(this, UiTask.WIFI_PAIR));
+        wifiBox.addView(wifiPairBtn, new LinearLayout.LayoutParams(-1, -2));
+        pairedBox = col();
+        pairedBox.setPadding(0, dp(10), 0, 0);
+        wifiBox.addView(pairedBox);
+    }
+
+    void refreshWifiCard() {
+        if (wifiBox == null) return;
+        Store.init(this);
+        CamService s = CamService.instance;
+        boolean on = s != null;
+        wifiBtn.setText(on ? "Stop Wi-Fi camera" : "Start Wi-Fi camera");
+        wifiState.setText(on ? (s.pairOpen() ? "Pairing is open. Select Pair next to this phone on your computer."
+                : s.stateText()) : "Off. Tap Start, then connect this phone in the desktop app.");
+        wifiPairBtn.setAlpha(on ? 1f : 0.4f);
+        wifiBtn.setBackground(Ui.shape(this, on ? CARD_HI : accent, 12));
+        wifiBtn.setTextColor(on ? TEXT : Color.BLACK);
+        renderTop();
+        refreshPreview();
+        String[][] paired = Store.pairedList();
+        pairedBox.removeAllViews();
+        for (String[] p : paired) {
+            LinearLayout row = rowL();
+            TextView n = Ui.text(this, p[1], 14, TEXT, false);
+            row.addView(n, new LinearLayout.LayoutParams(0, dp(44), 1f));
+            TextView f = Ui.text(this, "Forget", 13, accent, true);
+            f.setClickable(true);
+            f.setPadding(dp(12), 0, dp(4), 0);
+            f.setOnClickListener(new UiTask(this, UiTask.WIFI_FORGET, p[0]));
+            row.addView(f);
+            pairedBox.addView(row);
+        }
+    }
+
+    void wifiStartStop() {
+        if (CamService.instance != null) {
+            stopService(new android.content.Intent(this, CamService.class));
+            ui.postDelayed(new UiTask(this, UiTask.REFRESH), 300);
+            return;
+        }
+        java.util.ArrayList<String> need = new java.util.ArrayList<>();
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            need.add(android.Manifest.permission.CAMERA);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            need.add("android.permission.POST_NOTIFICATIONS");
+        if (need.isEmpty()) startWifiService();
+        else requestPermissions(need.toArray(new String[0]), 77);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code != 77) return;
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            startWifiService();
+        } else {
+            wifiState.setText("Camera permission is needed to stream over Wi-Fi.");
+            subText.setText("Camera permission is needed to stream over Wi-Fi.");
+        }
+    }
+
+    private void startWifiService() {
+        startForegroundService(new android.content.Intent(this, CamService.class));
+        ui.postDelayed(new UiTask(this, UiTask.REFRESH), 500);
+        if (!Store.flag("battery_prompted")) {
+            Store.setFlag("battery_prompted", true);
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Keep streaming with the screen off?")
+                        .setMessage("Some phones stop background apps. Allow PhoneCam to ignore battery optimisation.")
+                        .setPositiveButton("Open settings", new UiTask(this, UiTask.BATTERY_YES))
+                        .setNegativeButton("Not now", null).show();
+            }
+        }
+    }
+
+    void openBatterySettings() {
+        startActivity(new android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+    }
+
+    void wifiPair() {
+        CamService s = CamService.instance;
+        if (s == null) {
+            wifiState.setText("Start Wi-Fi camera first, then tap Pair new computer.");
+            showDetails(true);
+            return;
+        }
+        s.ui = this;
+        s.openPairing();
+        refreshWifiCard();
+    }
+
+    void wifiPauseToggle() {
+        CamService s = CamService.instance;
+        if (s != null) s.setPaused(!s.isPaused());
+        refreshWifiCard();
+    }
+
+    void wifiForget(String id) {
+        Store.removeDesktop(id);
+        refreshWifiCard();
+    }
+
+    void pairDecide(int d) {
+        CamService s = CamService.instance;
+        if (s != null) s.pairDecide(d);
+        if (pairDialog != null) { pairDialog.dismiss(); pairDialog = null; }
+    }
+
+    @Override public void onPairRequest(String desktopName, String code, boolean compare) {
+        UiPost.post(this, new UiPost(this, UiPost.PAIR_REQUEST, desktopName, code, compare));
+    }
+
+    @Override public void onPairDone(boolean ok) {
+        UiPost.post(this, new UiPost(this, UiPost.PAIR_DONE, null, null, ok));
+    }
+
+    void showPairDialog(String name, String code, boolean compare) {
+        if (isFinishing() || isDestroyed()) return;
+        if (pairDialog != null) pairDialog.dismiss();
+        pairDialog = new android.app.Dialog(this);
+        pairDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        pairDialog.setCancelable(false);
+
+        LinearLayout sheet = col();
+        sheet.setBackground(Ui.shape(this, CARD, 24));
+        sheet.setPadding(dp(24), dp(22), dp(24), dp(20));
+        sheet.addView(Ui.text(this, "Connect to " + (name.isEmpty() ? "your computer" : name) + "?", 22, TEXT, true));
+
+        TextView hint = Ui.text(this, compare
+                ? "Check that this number matches the one on your computer."
+                : "Enter this number on your computer, then tap Allow.", 15, MUTED, false);
+        hint.setPadding(0, dp(8), 0, dp(18));
+        sheet.addView(hint);
+
+        TextView digits = Ui.text(this, code, 32, TEXT, true);
+        digits.setGravity(Gravity.CENTER);
+        digits.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        digits.setLetterSpacing(0.12f);
+        digits.setPadding(dp(10), dp(12), dp(10), dp(12));
+        digits.setBackground(Ui.shape(this, CARD_HI, 14));
+        sheet.addView(digits, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout actions = rowL();
+        actions.setPadding(0, dp(20), 0, 0);
+        TextView deny = button("Deny", new UiTask(this, UiTask.DENY));
+        deny.setTextColor(TEXT);
+        deny.setBackground(Ui.shape(this, CARD_HI, 12));
+        actions.addView(deny, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams allowParams = new LinearLayout.LayoutParams(0, -2, 1);
+        allowParams.setMarginStart(dp(10));
+        actions.addView(button("Allow", new UiTask(this, UiTask.ALLOW)), allowParams);
+        sheet.addView(actions);
+
+        pairDialog.setContentView(sheet);
+        android.view.Window window = pairDialog.getWindow();
+        window.setBackgroundDrawableResource(android.R.color.transparent);
+        pairDialog.show();
+        window.setLayout(Math.min(dp(420), getResources().getDisplayMetrics().widthPixels - dp(32)), -2);
+    }
+
+    void pairDone(boolean ok) {
+        if (pairDialog != null) { pairDialog.dismiss(); pairDialog = null; }
+        wifiState.setText(ok ? "Paired." : "Pairing ended.");
+        refreshWifiCard();
+    }
+
     // ---------- networking ----------
 
     private void poll() {
         if (inFlight) return;
         inFlight = true;
-        io.execute(() -> {
-            Api r = Api.call("GET", v1 ? "/status" : "/v2/status", null);
-            if (!v1 && r.code == 404) {
-                v1 = true;
-                r = Api.call("GET", "/status", null);
-            }
-            final Api res = r;
-            ui.post(() -> { inFlight = false; onStatus(res); });
-        });
+        io.execute(new UiTask(this, UiTask.POLL_WORK));
+    }
+
+    void pollWork() {
+        Api r = Api.call("GET", v1 ? "/status" : "/v2/status", null);
+        if (!v1 && r.code == 404) {
+            v1 = true;
+            r = Api.call("GET", "/status", null);
+        }
+        ui.post(new UiTask(this, UiTask.POLL_DONE, r));
+    }
+
+    void pollDone(Api res) {
+        inFlight = false;
+        onStatus(res);
+    }
+
+    void onAuto(boolean on) {
+        if (!updating) send("adaptive", on);
+    }
+
+    void sendSeg(String key, String val) {
+        send(key, "fps".equals(key) ? (Object) Integer.valueOf(val) : val);
     }
 
     private void send(String key, Object value) {
@@ -376,22 +649,163 @@ public class MainActivity extends Activity implements Runnable {
     }
 
     private void post(String path, JSONObject body) {
-        io.execute(() -> {
-            Api r = Api.call("POST", path, body.toString());
-            ui.post(() -> {
-                if (r.code == Api.UNREACHABLE) onStatus(r);
-                else if (r.error != null) subText.setText(r.error);
-                else poll();
-            });
-        });
+        io.execute(new UiTask(this, UiTask.POST_WORK, path, body.toString()));
     }
 
-    private void togglePause() {
+    void postWork(String path, String body) {
+        ui.post(new UiTask(this, UiTask.POST_DONE, Api.call("POST", path, body)));
+    }
+
+    void postDone(Api r) {
+        if (r.code == Api.UNREACHABLE) onStatus(r);
+        else if (r.error != null) subText.setText(r.error);
+        else poll();
+    }
+
+    /** Pause/Resume: the phone's own Wi-Fi stream when it has one, else the desktop (USB). */
+    void togglePause() {
+        CamService s = CamService.instance;
+        if (s != null && (s.hasSession() || st == null)) {
+            wifiPauseToggle();
+            return;
+        }
         if (st == null) return;
         action(st.optBoolean("paused") ? "resume" : "pause");
     }
 
-    private void switchCamera() {
+    private int rotation() {
+        int r = settings().optInt("rotation", 0);
+        return r == 90 || r == 180 || r == 270 ? r : 0;
+    }
+
+    /** 0 -> 90 -> 180 -> 270: applied on the computer, so it works for USB and Wi-Fi alike. */
+    void rotate() {
+        if (st == null || v1) return;
+        send("rotation", (rotation() + 90) % 360);
+    }
+
+    void togglePreview() {
+        Store.setFlag("preview", !Store.flag("preview"));
+        refreshPreview();
+    }
+
+    void toggleDetails() {
+        boolean on = details.getVisibility() != View.VISIBLE;
+        Store.setFlag("details", on);
+        showDetails(on);
+    }
+
+    private void showDetails(boolean on) {
+        details.setVisibility(on ? View.VISIBLE : View.GONE);
+        detailsToggle.setText(on ? "Hide details  \u25B4" : "Details  \u25BE");
+    }
+
+    /** Live preview only for the phone's own Wi-Fi stream, only while visible; off by default (battery). */
+    void refreshPreview() {
+        if (previewBox == null) return;
+        boolean on = Store.flag("preview");
+        previewBtn.setBackground(Ui.oval(on ? accent : CARD_HI));
+        previewLabel.setText(on ? "Preview on" : "Preview");
+        CamService s = CamService.instance;
+        int[] size = s == null ? null : s.captureSize();
+        if (!on || size == null || !resumed) {
+            if (s != null) s.setPreview(null);
+            if (previewView != null) previewView.setVisibility(View.GONE);
+        }
+        if (!on) { previewBox.setVisibility(View.GONE); return; }
+        previewBox.setVisibility(View.VISIBLE);
+        if (size == null) {
+            previewNote.setVisibility(View.VISIBLE);
+            previewNote.setText(st != null && (s == null || !s.hasSession())
+                    ? "Preview is available in the desktop app while using USB"
+                    : "Preview shows here while the Wi-Fi camera is streaming");
+            return;
+        }
+        previewNote.setVisibility(View.GONE);
+        if (previewView == null) {
+            previewView = new android.view.TextureView(this);
+            previewView.setSurfaceTextureListener(new PreviewCb(this));
+            previewView.setContentDescription("Camera preview");
+            previewBox.addView(previewView, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
+        }
+        // portrait activity: the camera's landscape buffer is shown upright, so the box is tall
+        int boxW = Math.min(getResources().getDisplayMetrics().widthPixels - dp(56), dp(260));
+        int lw = Math.max(size[0], size[1]), sh = Math.min(size[0], size[1]);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) previewView.getLayoutParams();
+        int want = boxW * lw / sh;
+        if (lp.width != boxW || lp.height != want) {
+            lp.width = boxW;
+            lp.height = want;
+            previewView.setLayoutParams(lp);
+        }
+        previewView.setVisibility(View.VISIBLE);
+        if (resumed && previewView.isAvailable()) s.setPreview(previewView.getSurfaceTexture());
+    }
+
+    /** The one big status line, its dot, the hint under it and the action buttons. */
+    private void renderTop() {
+        if (statusLine == null) return;
+        CamService s = CamService.instance;
+        String line, sub = "";
+        int color;
+        boolean paused, canPause;
+        if (s != null && s.hasSession()) {
+            paused = s.isPaused();
+            canPause = true;
+            if (paused) { line = "Paused"; color = MUTED; sub = "Camera is off until you tap Resume"; }
+            else if (s.busy()) { line = s.stateText(); color = GOOD; }
+            else { line = "Connecting to computer"; color = WARN; }
+        } else if (st != null) {
+            JSONObject health = obj(st, "health"), stream = obj(st, "stream"), out = obj(st, "output"), tr = obj(st, "transport");
+            String state = st.optString("state", st.optString("status"));
+            String hs = health.optString("status", "");
+            paused = st.optBoolean("paused") || "paused".equals(state);
+            canPause = true;
+            String kind = tr.optString("kind", "");
+            if (kind.isEmpty() || "null".equals(kind)) kind = st.optString("via", "").toLowerCase(Locale.ROOT);
+            String via = kind.equals("usb") ? "USB" : kind.isEmpty() ? "" : "Wi-Fi";
+            if (paused) { line = "Paused"; color = MUTED; }
+            else if ("waiting".equals(state) || "down".equals(hs)) { line = "Waiting for camera"; color = WARN; }
+            else if ("reconnecting".equals(state) || "reconnecting".equals(hs)) { line = "Reconnecting"; color = ORANGE; }
+            else if ("starting".equals(state)) { line = "Starting"; color = WARN; }
+            else if ("hold".equals(out.optString("frame_source")) || "stalled".equals(hs)) { line = "Holding last picture"; color = ORANGE; }
+            else {
+                String size = stream.optString("size", "");
+                int x = size.indexOf('x');
+                String q = x > 0 ? size.substring(x + 1) + "p" + (stream.optInt("fps_target", 0) > 0 ? stream.optInt("fps_target") : "") : "";
+                line = "Streaming to computer" + (via.isEmpty() ? "" : " \u00b7 " + via) + (q.isEmpty() ? "" : " \u00b7 " + q);
+                color = "degraded".equals(hs) ? WARN : GOOD;
+            }
+            sub = cameraLabel();
+            if (rotation() != 0) sub += "  |  rotated " + rotation() + "\u00b0";
+            String why = reasons(health.optJSONArray("reasons"));
+            if (!why.isEmpty()) sub += "\n" + why.split("\n")[0];
+        } else {
+            paused = false;
+            canPause = false;
+            line = "Waiting for computer";
+            color = MUTED;
+            if (s != null) sub = s.pairOpen() ? "Pairing is open. Select Pair next to this phone on your computer."
+                    : s.stateText() + ". Connect this phone in the desktop app.";
+            else sub = "Tap Start Wi-Fi camera, or plug in USB with PhoneCam running on the computer.";
+        }
+        statusLine.setText(line);
+        statusDot.setBackground(Ui.oval(color));
+        subText.setText(sub);
+        subText.setVisibility(sub.isEmpty() ? View.GONE : View.VISIBLE);
+
+        pauseBtn.setBackground(Ui.oval(paused ? GOOD : accent));
+        pauseBtn.setAlpha(canPause ? 1f : 0.4f);
+        Ui.setIcon(pauseIcon, this, paused ? "ic_play" : "ic_pause");
+        pauseLabel.setText(paused ? "Resume" : "Pause");
+        JSONArray cams = st == null ? null : st.optJSONArray("cameras");
+        camBtn.setAlpha(cams != null && cams.length() > 1 ? 1f : 0.4f);
+        boolean canRotate = st != null && !v1;
+        rotateBtn.setAlpha(canRotate ? 1f : 0.4f);
+        rotateLabel.setText(canRotate && rotation() != 0 ? "Rotate " + rotation() + "\u00b0" : "Rotate");
+    }
+
+    void switchCamera() {
         if (st == null) return;
         JSONArray cams = st.optJSONArray("cameras");
         if (cams == null || cams.length() < 2) return;
@@ -415,22 +829,19 @@ public class MainActivity extends Activity implements Runnable {
         return r != null ? r : new JSONObject();
     }
 
-    private void showEmpty(String msg) {
+    private void showEmpty() {
         content.setVisibility(View.GONE);
-        empty.setVisibility(View.VISIBLE);
-        emptyText.setText(msg);
+        renderTop();
     }
 
     private void onStatus(Api r) {
         if (r.json == null || r.code >= 400) {
             st = null;
-            showEmpty(r.code == Api.UNREACHABLE || r.json == null
-                    ? "Laptop not reachable.\nStart PhoneCam on the laptop and keep USB or Wireless debugging on."
-                    : r.error);
+            showEmpty();
+            if (r.json != null && r.error != null) subText.setText(r.error);
             return;
         }
         st = r.json;
-        empty.setVisibility(View.GONE);
         content.setVisibility(View.VISIBLE);
         updating = true;
         try {
@@ -446,36 +857,7 @@ public class MainActivity extends Activity implements Runnable {
         JSONObject phone = obj(s, "phone"), set = settings(), tr = obj(s, "transport");
         String state = s.optString("state", s.optString("status"));
         boolean paused = s.optBoolean("paused") || "paused".equals(state);
-        String hs = health.optString("status", "");
-        String chipText;
-        int chipColor;
-        if (paused) { chipText = "Paused"; chipColor = MUTED; }
-        else if ("waiting".equals(state) || "down".equals(hs)) { chipText = "Not connected"; chipColor = BAD; }
-        else if ("reconnecting".equals(state) || "reconnecting".equals(hs)) { chipText = "Reconnecting"; chipColor = ORANGE; }
-        else if ("starting".equals(state)) { chipText = "Starting"; chipColor = WARN; }
-        else if ("hold".equals(out.optString("frame_source")) || "stalled".equals(hs)) { chipText = "Holding"; chipColor = ORANGE; }
-        else if ("degraded".equals(hs)) { chipText = "Live"; chipColor = WARN; }
-        else { chipText = "Live"; chipColor = GOOD; }
-        chip.setText(chipText);
-        chip.setTextColor(Color.BLACK);
-        chip.setBackground(Ui.shape(this, chipColor, 20));
-
-        String kind = tr.optString("kind", "");
-        if (kind.isEmpty() || "null".equals(kind)) kind = s.optString("via", "").toLowerCase(Locale.ROOT);
-        boolean usb = kind.equals("usb");
-        transportIcon.setVisibility(kind.isEmpty() ? View.GONE : View.VISIBLE);
-        Ui.setIcon(transportIcon, this, usb ? "ic_usb" : "ic_wifi");
-        transportText.setText(kind.isEmpty() ? "" : (usb ? "USB" : "Wi-Fi"));
-        String sub = cameraLabel();
-        if (!stream.isNull("since_s")) sub += "  |  up " + dur(stream.optDouble("since_s"));
-        subText.setText(sub);
-
-        pauseBtn.setBackground(Ui.oval(paused ? GOOD : accent));
-        Ui.setIcon(pauseIcon, this, paused ? "ic_play" : "ic_pause");
-        pauseLabel.setText(paused ? "Resume" : "Pause");
-        JSONArray cams = s.optJSONArray("cameras");
-        boolean multi = cams != null && cams.length() > 1;
-        camBtn.setAlpha(multi ? 1f : 0.4f);
+        renderTop();
 
         // link
         boolean v2 = !v1 && s.optJSONObject("health") != null;

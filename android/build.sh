@@ -8,7 +8,7 @@ BT="$SDK/build-tools/34.0.0"
 JAR="$SDK/platforms/android-34/android.jar"
 OUT="$HERE/build"
 KEYSTORE="$HERE/debug.keystore"
-VERSION_NAME="${PHONECAM_VERSION_NAME:-0.2.0}"
+VERSION_NAME="${PHONECAM_VERSION_NAME:-0.3.0}"
 VERSION_NAME="${VERSION_NAME#v}"
 
 rm -rf "$OUT"
@@ -25,6 +25,14 @@ echo "==> Linking manifest + resources (no R.java: d8 34 crashes on nested class
 echo "==> Compiling Java"
 javac --release 8 -Xlint:-options -classpath "$JAR" -d "$OUT/classes" \
   $(find "$HERE/src" -name '*.java')
+
+# d8 34 crashes on inner/nested/anonymous classes (javac names them Outer$Inner.class, Outer$1.class).
+BAD="$(find "$OUT/classes" -name '*$*.class')"
+if [ -n "$BAD" ]; then
+  echo "ERROR: classes with '\$' in the name break d8 34. Move each to its own top-level file:" >&2
+  echo "$BAD" >&2
+  exit 1
+fi
 
 echo "==> Dexing"
 "$BT/d8" --release --min-api 26 --lib "$JAR" --output "$OUT/dex" \
