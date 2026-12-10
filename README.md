@@ -13,6 +13,7 @@
 
 [Features](#features) ·
 [How it works](#how-it-works) ·
+[Download](#download) ·
 [Installation](#installation) ·
 [Quick start](#quick-start) ·
 [Usage](#usage) ·
@@ -33,6 +34,21 @@ on real hardware.
 
 > **Status:** [0.2.0-rc.1](https://github.com/epawan/phonecam/releases) is available as a pre-release. See
 > [Project status](#project-status).
+
+## Download
+
+Latest pre-release: **[0.2.0-rc.1](https://github.com/epawan/phonecam/releases/tag/v0.2.0-rc.1)**
+([all releases](https://github.com/epawan/phonecam/releases)).
+
+| Platform | Download |
+| --- | --- |
+| Debian / Ubuntu | [`phonecam_0.2.0.rc.1_all.deb`](https://github.com/epawan/phonecam/releases/download/v0.2.0-rc.1/phonecam_0.2.0.rc.1_all.deb) |
+| Fedora | [`phonecam-0.2.0.rc.1-1.fc45.noarch.rpm`](https://github.com/epawan/phonecam/releases/download/v0.2.0-rc.1/phonecam-0.2.0.rc.1-1.fc45.noarch.rpm) |
+| Windows 10/11 (x64) | [`PhoneCam-0.2.0-rc.1-windows-x64.zip`](https://github.com/epawan/phonecam/releases/download/v0.2.0-rc.1/PhoneCam-0.2.0-rc.1-windows-x64.zip) |
+| Android remote | [`PhoneCamRemote-v0.2.0-rc.1.apk`](https://github.com/epawan/phonecam/releases/download/v0.2.0-rc.1/PhoneCamRemote-v0.2.0-rc.1.apk) |
+| Linux, any distro (source) | [`phonecam-v0.2.0-rc.1-linux.tar.gz`](https://github.com/epawan/phonecam/releases/download/v0.2.0-rc.1/phonecam-v0.2.0-rc.1-linux.tar.gz) |
+
+Installation steps for each platform are under [Installation](#installation).
 
 ## Features
 
