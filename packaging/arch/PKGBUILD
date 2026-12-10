@@ -1,0 +1,22 @@
+# Maintainer: PhoneCam maintainers <noreply@users.noreply.github.com>
+# pkgver/sha256sums are filled in by the release workflow (packaging/arch/prepare.sh).
+pkgname=phonecam
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Use an Android phone as a webcam (scrcpy-server stream into v4l2loopback)'
+arch=('any')
+url='https://github.com/epawan/phonecam'
+license=('MIT')
+depends=('python' 'python-gobject' 'gtk4' 'libadwaita' 'gst-plugins-base' 'gst-plugins-good'
+         'gst-plugins-bad' 'gst-libav' 'android-tools' 'v4l2loopback-dkms')
+optdepends=('libnotify: desktop notifications')
+install=phonecam.install
+source=("$pkgname-$pkgver.tar.gz::https://github.com/epawan/phonecam/releases/download/v${pkgver//_/-}/phonecam-v${pkgver//_/-}-linux.tar.gz"
+        "scrcpy-server-v5.0.1::https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1")
+sha256sums=('SKIP' 'SKIP')
+
+package() {
+  cd "$srcdir/phonecam-v${pkgver//_/-}"
+  bash packaging/stage-linux.sh . "$pkgdir" "$srcdir/scrcpy-server-v5.0.1" /usr
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
