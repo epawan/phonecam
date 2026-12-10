@@ -3,98 +3,296 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PhoneCam</title>
-<meta name="description" content="Use your Android phone as a webcam on Linux and Windows, over USB or Wi-Fi. Free, open source, no watermark.">
-<link rel="icon" href="https://raw.githubusercontent.com/epawan/phonecam/main/assets/phonecam.svg">
+<title>PhoneCam: your Android phone as a webcam</title>
+<meta name="description" content="Use your Android phone as a webcam on Linux and Windows, over USB or Wi-Fi. Free, open source, no watermark, no account.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/svg+xml" href="https://raw.githubusercontent.com/epawan/phonecam/main/assets/phonecam.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&display=swap">
 <style>
-:root{--bg:#ffffff;--fg:#14161a;--muted:#5b6270;--card:#f4f5f8;--line:#e3e5ea;--accent:#2f6fed;--accent-fg:#fff;--code:#f0f1f4}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--fg:#e8eaee;--muted:#9aa1ad;--card:#171a21;--line:#262a33;--accent:#5b8cff;--accent-fg:#0b0d12;--code:#1b1f27}}
+:root{
+  --paper:#f5f3ee;--ink:#16181c;--soft:#4c5260;--rule:#d9d5cb;--well:#ebe8e0;
+  --accent:#1b6ef3;--link:#1457c4;--live:#1f9d48;
+  --serif:"Fraunces",Georgia,"Times New Roman",serif;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+:root[data-theme=dark]{--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.wrap{max-width:56rem;margin:0 auto;padding:0 16px}
-header img.banner{display:block;width:100%;height:auto;border-radius:0 0 14px 14px}
-.hero{text-align:center;padding:28px 0 8px}
-.hero h1{margin:0;font-size:2.2rem;letter-spacing:-.02em}
-.hero p{margin:.4rem auto 0;color:var(--muted);max-width:38rem}
-.btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:22px 0 6px}
-.btn{display:inline-block;padding:.65rem 1.1rem;border-radius:10px;text-decoration:none;font-weight:600;border:1px solid var(--line);color:var(--fg);background:var(--card)}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
-.feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:12px;margin:28px 0}
-.feat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.feat b{display:block;margin-bottom:2px}
-.feat span{color:var(--muted);font-size:.95rem}
-h2{margin:36px 0 8px;font-size:1.35rem}
-h3{margin:22px 0 6px;font-size:1.05rem}
-p.note{color:var(--muted);font-size:.95rem;margin:.3rem 0}
-.code{position:relative}
-pre{background:var(--code);border:1px solid var(--line);padding:.8rem 1rem;border-radius:10px;overflow:auto;margin:.4rem 0;font-size:.9rem}
-.copy{position:absolute;top:8px;right:8px;font:600 .8rem system-ui;padding:.25rem .6rem;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
-a{color:var(--accent)}
-footer{color:var(--muted);font-size:.9rem;border-top:1px solid var(--line);margin-top:40px;padding:18px 0 30px}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 var(--sans)}
+a{color:var(--link);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:2px}
+code,pre,.mono{font-family:var(--mono);font-size:.88em}
+.skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;background:var(--ink);color:var(--paper);padding:.4rem .7rem;z-index:9}
+
+.page{max-width:72rem;margin:0 auto;padding:0 20px}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px}
+
+/* masthead */
+.mast{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--ink)}
+.mast .name{font:600 1.08rem var(--sans);letter-spacing:.01em;color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:.6rem}
+.mast .name svg{width:32px;height:32px;flex:none}
+.mast nav{display:flex;gap:18px;align-items:center;font-size:.92rem}
+.mast nav a{color:var(--ink);text-decoration:none}
+.mast nav a:hover{text-decoration:underline}
+.theme{font:500 .78rem var(--mono);background:none;border:1px solid var(--rule);color:var(--soft);padding:.3rem .55rem;cursor:pointer;border-radius:3px}
+.theme:hover{color:var(--ink);border-color:var(--ink)}
+
+/* hero */
+.hero{padding:56px 0 40px;align-items:end}
+.hero .lede{grid-column:1/8}
+.kicker{font:500 .78rem var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--soft);margin:0 0 18px;display:flex;align-items:center;gap:.5rem}
+.kicker svg{width:9px;height:9px}
+h1{font:400 clamp(2.4rem,6.2vw,4.6rem)/1.02 var(--serif);letter-spacing:-.025em;margin:0;font-variation-settings:"opsz" 144}
+h1 em{font-style:normal;color:var(--accent)}
+.lede p{font-size:1.15rem;color:var(--soft);max-width:34rem;margin:22px 0 0}
+.cta{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;margin-top:30px}
+.btn{display:inline-block;background:var(--ink);color:var(--paper);text-decoration:none;font-weight:600;padding:.8rem 1.25rem;border-radius:3px}
+.btn:hover{background:var(--accent);color:#fff}
+.cta .alt{font-weight:600}
+.hero figure{grid-column:8/13;margin:0}
+.hero figure svg{width:100%;height:auto;display:block}
+.hero figcaption{font:400 .78rem var(--mono);color:var(--soft);margin-top:8px;border-top:1px solid var(--rule);padding-top:8px}
+
+/* spec strip */
+.spec{border-top:1px solid var(--ink);border-bottom:1px solid var(--rule);margin:0;padding:0}
+.spec div{grid-column:span 3;padding:14px 16px 16px 0;border-right:1px solid var(--rule)}
+.spec div:last-child{border-right:0}
+.spec dt{font:500 .72rem var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--soft)}
+.spec dd{margin:4px 0 0;font-size:.98rem}
+
+/* sections */
+section{padding:64px 0 8px}
+.label{grid-column:1/4}
+.label .n{font:500 .78rem var(--mono);color:var(--accent);display:block;margin-bottom:6px}
+h2{font:400 2rem/1.1 var(--serif);letter-spacing:-.015em;margin:0;font-variation-settings:"opsz" 72}
+.body{grid-column:4/13;min-width:0}
+.body > p:first-child{margin-top:0}
+
+.facts{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;column-gap:40px}
+.facts li{border-top:1px solid var(--rule);padding:14px 0 18px}
+.facts b{display:block;font-weight:600;margin-bottom:2px}
+.facts span{color:var(--soft);font-size:.96rem}
+
+.os{display:grid;grid-template-columns:11rem minmax(0,1fr);column-gap:24px;border-top:1px solid var(--rule);padding:20px 0 26px}
+.os h3{font:600 1rem var(--sans);margin:0;padding-top:2px}
+.os h3 small{display:block;font:400 .78rem var(--mono);color:var(--soft);margin-top:3px}
+.os p{margin:0 0 10px}
+.os p:last-child{margin-bottom:0}
+.note{color:var(--soft);font-size:.95rem}
+.flag{display:inline-block;font:500 .72rem var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--ink);border:1px solid var(--ink);padding:0 .4rem;margin-right:.45rem;vertical-align:.1em;border-radius:2px}
+.code{position:relative;margin:10px 0 12px}
+pre{margin:0;background:var(--well);border-left:3px solid var(--accent);padding:14px 76px 14px 16px;overflow-x:auto;line-height:1.55;font-size:.84rem;white-space:pre}
+.copy{position:absolute;top:8px;right:8px;font:500 .75rem var(--mono);padding:.3rem .55rem;border:1px solid var(--rule);background:var(--paper);color:var(--ink);cursor:pointer;border-radius:3px}
+.copy:hover{border-color:var(--ink)}
+:not(pre)>code{background:var(--well);padding:.08em .32em;border-radius:2px;overflow-wrap:anywhere}
+
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:3.2rem 1fr;border-top:1px solid var(--rule);padding:16px 0}
+.steps li::before{content:counter(s);font:400 2rem/1 var(--serif);color:var(--accent)}
+
+footer{margin-top:72px;border-top:1px solid var(--ink);padding:22px 0 44px;font-size:.92rem;color:var(--soft)}
+footer .grid > div{grid-column:span 4}
+footer p{margin:0 0 6px}
+
+@media (max-width:900px){
+  .hero .lede,.hero figure{grid-column:1/-1}
+  .hero figure{margin-top:40px;max-width:30rem}
+  .spec div{grid-column:span 6}
+  .spec div:nth-child(2){border-right:0}
+  .spec div:nth-child(-n+2){border-bottom:1px solid var(--rule)}
+  .label,.body{grid-column:1/-1}
+  .label{margin-bottom:22px}
+}
+@media (max-width:640px){
+  body{font-size:16px}
+  .page{padding:0 16px}
+  .mast nav{gap:14px}
+  .mast nav a.hide-s{display:none}
+  .hero{padding:36px 0 28px}
+  .lede p{font-size:1.05rem}
+  section{padding:48px 0 4px}
+  .facts{grid-template-columns:1fr}
+  .os{grid-template-columns:1fr;row-gap:10px}
+  pre{font-size:.78rem;padding:40px 12px 12px}
+  .copy{top:6px;right:6px}
+  footer .grid > div{grid-column:1/-1;margin-bottom:12px}
+}
+@media (prefers-reduced-motion:no-preference){
+  .pulse{animation:p 2.4s ease-in-out infinite}
+  @keyframes p{50%{opacity:.25}}
+}
 </style>
 </head>
 <body>
-<header class="wrap"><img class="banner" src="https://raw.githubusercontent.com/epawan/phonecam/main/assets/banner.gif" alt="PhoneCam: your Android phone as a webcam"></header>
-<main class="wrap">
-<section class="hero">
-<h1>PhoneCam</h1>
-<p>Use your Android phone as a webcam on Linux and Windows, over USB or Wi-Fi. Free, open source, no watermark.</p>
-<div class="btns">
-<a class="btn primary" href="https://github.com/epawan/phonecam/releases/latest">Download latest release</a>
-<a class="btn" href="#install">Install with apt / dnf</a>
-<a class="btn" href="https://github.com/epawan/phonecam">Source on GitHub</a>
+<a class="skip" href="#install">Skip to install</a>
+<div class="page">
+
+<header class="mast">
+  <a class="name" href="./">
+    <svg viewBox="0 0 108 108" aria-hidden="true"><rect x="4" y="4" width="100" height="100" rx="24" fill="#1B6EF3"/><path d="M42 28h24a5 5 0 0 1 5 5v42a5 5 0 0 1-5 5H42a5 5 0 0 1-5-5V33a5 5 0 0 1 5-5z" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/><path d="M49 34h10" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="54" cy="56" r="8.5" fill="none" stroke="#fff" stroke-width="3.2"/><circle cx="54" cy="56" r="2.5" fill="#fff"/><circle cx="67" cy="35.5" r="4" fill="#34C759" stroke="#1B6EF3" stroke-width="2"/></svg>
+    PhoneCam
+  </a>
+  <nav aria-label="Site">
+    <a href="#install">Install</a>
+    <a class="hide-s" href="#start">Quick start</a>
+    <a href="https://github.com/epawan/phonecam">GitHub</a>
+    <button class="theme" type="button" id="theme">Theme</button>
+  </nav>
+</header>
+
+<main id="main">
+<div class="grid hero">
+  <div class="lede">
+    <p class="kicker"><svg class="pulse" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5" style="fill:var(--live)"/></svg>Linux, Windows, Android</p>
+    <h1>Your phone already has a better camera. <em>Use it.</em></h1>
+    <p>PhoneCam turns an Android phone into a webcam for any video app on your computer, over a USB cable or your Wi-Fi. Free, MIT licensed, no watermark, no account.</p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/epawan/phonecam/releases/latest">Download the latest release</a>
+      <a class="alt" href="#install">or install with apt / dnf</a>
+    </div>
+  </div>
+  <figure>
+    <svg viewBox="0 0 400 230" role="img" aria-labelledby="figt">
+      <title id="figt">A phone streaming its camera to a laptop over USB or Wi-Fi</title>
+      <g fill="none" stroke-width="2" style="stroke:var(--ink)">
+        <rect x="18" y="40" width="82" height="152" rx="12"/>
+        <line x1="48" y1="52" x2="70" y2="52" stroke-linecap="round"/>
+        <circle cx="59" cy="112" r="17"/>
+        <rect x="176" y="38" width="200" height="128" rx="6"/>
+        <path d="M150 182h252l-12 14H162z" stroke-linejoin="round"/>
+      </g>
+      <circle cx="59" cy="112" r="5" style="fill:var(--accent)"/>
+      <circle cx="88" cy="53" r="4.5" class="pulse" style="fill:var(--live)"/>
+      <rect x="190" y="52" width="172" height="100" style="fill:var(--well)"/>
+      <circle cx="276" cy="92" r="16" style="fill:var(--accent);opacity:.85"/>
+      <path d="M244 152c4-26 18-38 32-38s28 12 32 38z" style="fill:var(--accent);opacity:.85"/>
+      <path d="M108 96 C140 96 140 84 170 84" fill="none" stroke-width="2" stroke-dasharray="5 6" style="stroke:var(--accent)"/>
+      <path d="M108 132 C140 132 146 150 170 150" fill="none" stroke-width="2" style="stroke:var(--soft)"/>
+      <g font-family="IBM Plex Mono,monospace" font-size="11" style="fill:var(--soft)">
+        <text x="112" y="76">Wi-Fi</text>
+        <text x="112" y="160">USB</text>
+        <text x="190" y="28">Phone Camera</text>
+      </g>
+    </svg>
+    <figcaption>Same virtual camera, either link. Pull the cable mid-call and it carries on over Wi-Fi.</figcaption>
+  </figure>
 </div>
+
+<dl class="grid spec">
+  <div><dt>Links</dt><dd>USB (adb) or Wi-Fi (app)</dd></div>
+  <div><dt>Wi-Fi security</dt><dd>Paired once, encrypted</dd></div>
+  <div><dt>Computer</dt><dd>Linux; Windows 10/11 x64</dd></div>
+  <div><dt>Phone</dt><dd>Android 8.0 or later</dd></div>
+</dl>
+
+<section class="grid" aria-labelledby="h-what">
+  <div class="label"><span class="n">01</span><h2 id="h-what">What it does</h2></div>
+  <div class="body">
+    <ul class="facts">
+      <li><b>Wi-Fi without Developer options</b><span>Install the PhoneCam app, tap Start Wi-Fi camera, and pair once by checking that a number matches on both screens.</span></li>
+      <li><b>USB and Wi-Fi failover</b><span>Unplug the cable and it continues over Wi-Fi; plug it back in and it returns to USB. Your video app never loses the camera.</span></li>
+      <li><b>Only your computer can watch</b><span>Wi-Fi video is encrypted and only a paired computer can view it. Everything runs locally.</span></li>
+      <li><b>Adapts to the link</b><span>Quality follows the connection, the phone's battery and its temperature. Stalls and dropped frames are reported.</span></li>
+      <li><b>Rotate and preview</b><span>Rotate 0, 90, 180 or 270 degrees live. Optional preview on the phone while streaming over Wi-Fi.</span></li>
+      <li><b>No OBS on Windows</b><span>A virtual camera called PhoneCam is bundled. OBS Virtual Camera still works as a fallback.</span></li>
+    </ul>
+  </div>
 </section>
 
-<section class="feats">
-<div class="feat"><b>Wi-Fi without developer options</b><span>Open the PhoneCam app, pair once by matching a number, and stream.</span></div>
-<div class="feat"><b>Seamless USB ↔ Wi-Fi</b><span>Unplug mid-call; the virtual camera never disappears.</span></div>
-<div class="feat"><b>Adaptive quality</b><span>Adjusts to the link, the phone's battery and temperature.</span></div>
-<div class="feat"><b>Encrypted &amp; private</b><span>Paired, encrypted sessions; nobody else on the network can view it.</span></div>
-<div class="feat"><b>Rotate &amp; preview</b><span>Portrait mode and an on-phone preview, one tap each.</span></div>
-<div class="feat"><b>Windows without OBS</b><span>Ships its own virtual camera; OBS is optional.</span></div>
-</section>
+<section class="grid" id="install" aria-labelledby="h-install">
+  <div class="label"><span class="n">02</span><h2 id="h-install">Install</h2></div>
+  <div class="body">
+    <p class="note">Install PhoneCam on the computer, then the app on the phone. Linux is the primary, tested platform.</p>
 
-<h2 id="install">Install</h2>
-
-<h3>Debian and Ubuntu (APT)</h3>
-<div class="code"><pre>sudo install -d /etc/apt/keyrings
+    <div class="os">
+      <h3>Debian, Ubuntu<small>APT</small></h3>
+      <div>
+        <div class="code"><pre>sudo install -d /etc/apt/keyrings
 curl -fsSL https://epawan.github.io/phonecam/key.gpg | sudo tee /etc/apt/keyrings/phonecam.gpg &gt;/dev/null
 echo "deb [signed-by=/etc/apt/keyrings/phonecam.gpg] https://epawan.github.io/phonecam/apt stable main" \
   | sudo tee /etc/apt/sources.list.d/phonecam.list
 sudo apt update &amp;&amp; sudo apt install phonecam</pre></div>
+      </div>
+    </div>
 
-<h3>Fedora (DNF)</h3>
-<p class="note">Enable <a href="https://rpmfusion.org/Configuration">RPM Fusion Free</a> first; it provides <code>gstreamer1-plugin-libav</code> and <code>akmod-v4l2loopback</code>.</p>
-<div class="code"><pre>sudo curl -fsSL -o /etc/yum.repos.d/phonecam.repo https://epawan.github.io/phonecam/phonecam.repo
+    <div class="os">
+      <h3>Fedora<small>DNF</small></h3>
+      <div>
+        <p class="note">Enable <a href="https://rpmfusion.org/Configuration">RPM Fusion Free</a> first; it provides <code>gstreamer1-plugin-libav</code> and <code>akmod-v4l2loopback</code>.</p>
+        <div class="code"><pre>sudo curl -fsSL -o /etc/yum.repos.d/phonecam.repo https://epawan.github.io/phonecam/phonecam.repo
 sudo dnf install phonecam akmod-v4l2loopback</pre></div>
+      </div>
+    </div>
 
-<h3>Windows 10/11</h3>
-<p class="note">Download <code>PhoneCam-&lt;version&gt;-windows-x64.zip</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>, extract it and run <code>PhoneCam.exe</code>. On first run Windows asks once to install the PhoneCam virtual camera. winget: <code>winget install epawan.PhoneCam</code> (once the listing is accepted).</p>
+    <div class="os">
+      <h3>Windows<small>10 / 11, x64</small></h3>
+      <div>
+        <p><span class="flag">New</span>Windows support is new and not yet widely tested. <a href="https://github.com/epawan/phonecam/issues">Reports are welcome.</a></p>
+        <p>Download <code>PhoneCam-&lt;version&gt;-windows-x64.zip</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>, extract it and run <code>PhoneCam.exe</code>. On first run Windows asks once, with one admin prompt, to install the PhoneCam virtual camera. OBS is optional.</p>
+        <p class="note">winget, once the listing is accepted: <code>winget install epawan.PhoneCam</code></p>
+      </div>
+    </div>
 
-<h3>Arch Linux</h3>
-<p class="note">AUR package coming soon. Until then, use the Linux tarball from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>.</p>
+    <div class="os">
+      <h3>Arch Linux<small>AUR</small></h3>
+      <div><p>AUR package coming soon. Until then, use the Linux tarball from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>.</p></div>
+    </div>
 
-<h3>Android app</h3>
-<p class="note">Install <code>PhoneCamRemote-&lt;version&gt;.apk</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>. Android may warn about apps installed outside the Play Store; tap <em>More details → Install anyway</em>.</p>
+    <div class="os">
+      <h3>Android app<small>APK</small></h3>
+      <div>
+        <p>Install <code>PhoneCamRemote-&lt;version&gt;.apk</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>. It is what makes Wi-Fi work without Developer options.</p>
+        <p class="note">Play Protect may warn about an app installed outside the Play Store; tap <em>More details</em>, then <em>Install anyway</em>.</p>
+      </div>
+    </div>
+  </div>
+</section>
 
-<h2>Quick start</h2>
-<p class="note">1. Open <b>PhoneCam</b> on the computer and click <b>Start camera</b>. 2. Open the app on the phone and tap <b>Start Wi-Fi camera</b> (or plug in USB). 3. Click <b>Connect phone</b>, check the numbers match, tap <b>Allow</b>. 4. Pick <b>Phone Camera</b> in your video app.</p>
+<section class="grid" id="start" aria-labelledby="h-start">
+  <div class="label"><span class="n">03</span><h2 id="h-start">Quick start</h2></div>
+  <div class="body">
+    <ol class="steps">
+      <li><span>Open <b>PhoneCam</b> on the computer and click <b>Start camera</b>.</span></li>
+      <li><span>Open the app on the phone and tap <b>Start Wi-Fi camera</b>, or plug in USB.</span></li>
+      <li><span>Click <b>Connect phone</b>, check that the numbers match, and tap <b>Allow</b>.</span></li>
+      <li><span>Pick <b>Phone Camera</b> in your video app.</span></li>
+    </ol>
+    <p class="note">The command line, configuration and troubleshooting are in the <a href="https://github.com/epawan/phonecam#readme">README</a>.</p>
+  </div>
+</section>
+</main>
 
 <footer>
-Packages are signed with the PhoneCam key: <a href="key.gpg">key.gpg</a> · <a href="key.asc">key.asc</a> · <a href="phonecam.repo">phonecam.repo</a><br>
-MIT licensed · <a href="https://github.com/epawan/phonecam/issues">Report an issue</a>
+  <div class="grid">
+    <div><p>Packages are signed with the PhoneCam key:</p><p class="mono"><a href="key.gpg">key.gpg</a> &middot; <a href="key.asc">key.asc</a> &middot; <a href="phonecam.repo">phonecam.repo</a></p></div>
+    <div><p><a href="https://github.com/epawan/phonecam">Source on GitHub</a></p><p><a href="https://github.com/epawan/phonecam/releases/latest">Releases</a> &middot; <a href="https://github.com/epawan/phonecam/issues">Report an issue</a></p></div>
+    <div><p>MIT licensed. No watermark, no account; everything runs on your own machines.</p></div>
+  </div>
 </footer>
-</main>
+</div>
 <script>
-document.querySelectorAll('.code').forEach(function(box){
-  var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';
-  b.addEventListener('click',function(){
-    var t=box.querySelector('pre').innerText;
-    try{navigator.clipboard.writeText(t).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)})}catch(e){}
+(function(){
+  var root=document.documentElement,btn=document.getElementById('theme'),k='phonecam-theme';
+  try{var s=localStorage.getItem(k);if(s)root.dataset.theme=s}catch(e){}
+  function dark(){return root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches}
+  function label(){var d=dark();btn.textContent=d?'Light':'Dark';btn.setAttribute('aria-label','Switch to '+(d?'light':'dark')+' theme')}
+  label();
+  btn.addEventListener('click',function(){root.dataset.theme=dark()?'light':'dark';try{localStorage.setItem(k,root.dataset.theme)}catch(e){}label()});
+  document.querySelectorAll('.code').forEach(function(box){
+    var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';
+    b.setAttribute('aria-label','Copy commands');
+    b.addEventListener('click',function(){
+      if(!navigator.clipboard)return;
+      navigator.clipboard.writeText(box.querySelector('pre').innerText).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)});
+    });
+    box.appendChild(b);
   });
-  box.appendChild(b);
-});
+})();
 </script>
 </body>
 </html>
