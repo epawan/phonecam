@@ -18,6 +18,7 @@ GStreamer tests skip when PyGObject, `x264enc`, or `avdec_h264` is missing. See
 | `test_config.py`, `test_failover.py`, `test_pump.py` | Settings validation, transport selection, and live, held, and paused frames |
 | `test_control.py` | v1 and v2 control API behavior and request validation |
 | `test_gst_pipeline.py`, `test_e2e_fake.py` | Synthetic video through the decoder and output across connection drops, failover, and settings changes |
+| `test_app_proto.py`, `test_pairing.py`, `test_discovery.py`, `test_app_session.py`, `test_cli_app.py` | PhoneCam app protocol, pairing store and flow, UDP discovery, sessions and CLI against `FakeAppPhone` (needs the `openssl` CLI; certificates are created at run time) |
 | `test_windows_guards.py` | Windows imports and media paths using stubs |
 
 ## Linux loopback integration test

@@ -1,5 +1,7 @@
 # PhoneCam v2 design
 
+The Wi-Fi app mode (no Developer options) is specified in [WIFI_APP_DESIGN.md](WIFI_APP_DESIGN.md).
+
 Status: design for implementation. Audience: CODER, UI/UX+TEST, REVIEWER agents.
 Constraints: Python 3.13 and the stdlib on Linux, plus system GStreamer 1.26 through PyGObject
 (`python3-gi`, `gir1.2-gst-plugins-base-1.0`). No Rust. On Windows, pip packages are allowed.
@@ -349,7 +351,13 @@ Per packet, record `arrival_mono` and `pts_s`. Per decoded frame, record `out_mo
 
 ## 6. Windows plan
 
-**Virtual camera choice:** pyvirtualcam with the `obs` backend.
+**Virtual camera choice (updated 2026-12):** pyvirtualcam with the `unitycapture` backend and the
+Unity Capture filter (MIT) bundled in the zip, registered once with
+`regsvr32 /s /i:UnityCaptureName=PhoneCam` (elevated; `phonecam_core/winvcam.py`, pinned commit and
+SHA256 in `packaging/versions.env`). `vcam_backend=auto` falls back to OBS Virtual Camera. The text
+below is the original OBS-only design.
+
+Original: pyvirtualcam with the `obs` backend.
 - It is the only Rust-free, C++-build-free option that is pip-installable and has maintained
   Windows wheels.
 - OBS Studio (30+) installs and registers the "OBS Virtual Camera" DirectShow filter, which
