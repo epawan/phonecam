@@ -5,7 +5,7 @@ set -euo pipefail
 SITE="${1:?site dir}"; RPMS="${2:?rpm dir}"; KEY="${3:?key id}"
 R="$SITE/rpm"; mkdir -p "$R"
 cp "$RPMS"/*.rpm "$R/"
-GPGCMD="gpg --batch --yes --pinentry-mode loopback --no-armor"
+GPGCMD="--batch --yes --pinentry-mode loopback --no-armor"
 [ -n "${GPG_PASSPHRASE_FILE:-}" ] && GPGCMD="$GPGCMD --passphrase-file $GPG_PASSPHRASE_FILE"
 for f in "$R"/*.rpm; do
   rpmsign --define "_gpg_name $KEY" --define "__gpg_sign_cmd %{__gpg} $GPGCMD --no-verbose --no-secmem-warning -u \"%{_gpg_name}\" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}" --addsign "$f"
