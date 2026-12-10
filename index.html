@@ -36,7 +36,9 @@ h1{font-size:2.3rem;line-height:1;margin:0;letter-spacing:-.03em}
 .facts li::before{content:"";display:inline-block;width:6px;height:6px;background:var(--accent);margin-right:8px;vertical-align:.15em}
 
 h2{font-size:1.35rem;margin:44px 0 6px;letter-spacing:-.01em}
-h3{font-size:1rem;margin:26px 0 6px;padding-top:16px;border-top:1px solid var(--rule)}
+h3{font-size:1rem;margin:26px 0 6px;padding-top:16px;border-top:1px solid var(--rule);display:flex;align-items:center;gap:8px}
+h3 img,h3 svg{width:20px;height:20px;flex:none}
+h3 span{margin-left:4px}
 p{margin:6px 0}
 .soft{color:var(--soft);font-size:.93rem}
 .code{position:relative;margin:8px 0}
@@ -79,26 +81,26 @@ footer p{margin:3px 0}
 <main>
 <h2 id="install">Install</h2>
 
-<h3>Install on Ubuntu / Debian</h3>
+<h3><img src="https://cdn.simpleicons.org/ubuntu" alt="" width="20" height="20" loading="lazy"><img src="https://cdn.simpleicons.org/debian" alt="" width="20" height="20" loading="lazy"><span>Install on Ubuntu / Debian</span></h3>
 <div class="code"><pre>sudo install -d /etc/apt/keyrings
 curl -fsSL https://epawan.github.io/phonecam/key.gpg | sudo tee /etc/apt/keyrings/phonecam.gpg &gt;/dev/null
 echo "deb [signed-by=/etc/apt/keyrings/phonecam.gpg] https://epawan.github.io/phonecam/apt stable main" \
   | sudo tee /etc/apt/sources.list.d/phonecam.list
 sudo apt update &amp;&amp; sudo apt install phonecam</pre></div>
 
-<h3>Install on Fedora</h3>
+<h3><img src="https://cdn.simpleicons.org/fedora" alt="" width="20" height="20" loading="lazy"><span>Install on Fedora</span></h3>
 <p class="soft">Enable <a href="https://rpmfusion.org/Configuration">RPM Fusion Free</a> first.</p>
 <div class="code"><pre>sudo curl -fsSL -o /etc/yum.repos.d/phonecam.repo https://epawan.github.io/phonecam/phonecam.repo
 sudo dnf install phonecam akmod-v4l2loopback</pre></div>
 
-<h3>Install on Windows 10 / 11</h3>
+<h3><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path fill="#0078D4" d="M0 0h9.5v9.5H0zM10.5 0H20v9.5h-9.5zM0 10.5h9.5V20H0zM10.5 10.5H20V20h-9.5z"/></svg><span>Install on Windows 10 / 11</span></h3>
 <p>Download the <code>windows-x64.zip</code> from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>, extract it and run <code>PhoneCam.exe</code>; the first run installs the PhoneCam camera after one admin prompt. OBS is optional.</p>
 <p class="soft">New and not yet widely tested. winget (<code>winget install epawan.PhoneCam</code>) once the listing is accepted.</p>
 
-<h3>Install on Arch Linux</h3>
+<h3><img src="https://cdn.simpleicons.org/archlinux" alt="" width="20" height="20" loading="lazy"><span>Install on Arch Linux</span></h3>
 <p>AUR package coming soon; until then use the Linux tarball from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>.</p>
 
-<h3>Install the Android app</h3>
+<h3><img src="https://cdn.simpleicons.org/android" alt="" width="20" height="20" loading="lazy"><span>Install the Android app</span></h3>
 <p>Install the <code>PhoneCamRemote</code> APK from the <a href="https://github.com/epawan/phonecam/releases/latest">latest release</a>.</p>
 <p class="soft">If Play Protect warns you, tap <em>More details</em>, then <em>Install anyway</em>.</p>
 
