@@ -13,12 +13,12 @@
 <style>
 :root{
   --paper:#f5f3ee;--ink:#16181c;--soft:#4c5260;--rule:#d9d5cb;--well:#ebe8e0;
-  --accent:#1b6ef3;--link:#1457c4;--live:#1f9d48;
+  --accent:#1b6ef3;--link:#1457c4;--live:#1f9d48;--gl:rgba(22,24,28,.07);
   --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
-:root[data-theme=dark]{--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}}
+:root[data-theme=dark]{--gl:rgba(236,235,230,.06);--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--gl:rgba(236,235,230,.06);--paper:#121314;--ink:#ecebe6;--soft:#a3a6ad;--rule:#2c2e32;--well:#1b1c1f;--accent:#6ea1ff;--link:#8db5ff;--live:#34c759}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:16.5px/1.6 var(--sans)}
@@ -42,7 +42,10 @@ code,pre{font-family:var(--mono);font-size:.86em}
 .theme:hover{border-color:var(--ink)}
 .theme .i{width:17px;height:17px}
 
-.hero{padding:56px 0 44px;align-items:center}
+.hero{padding:56px 0 44px;align-items:center;position:relative;isolation:isolate}
+.hero::before{content:"";position:absolute;inset:0 -20px;z-index:-1;pointer-events:none;
+  background-image:linear-gradient(var(--gl) 1px,transparent 1px),linear-gradient(90deg,var(--gl) 1px,transparent 1px);background-size:32px 32px;
+  -webkit-mask-image:radial-gradient(ellipse 65% 75% at 65% 50%,#000 25%,transparent 75%);mask-image:radial-gradient(ellipse 65% 75% at 65% 50%,#000 25%,transparent 75%)}
 .lede{grid-column:1/7}
 .kicker{font:500 .76rem var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--soft);margin:0 0 18px;display:flex;align-items:center;gap:.5rem}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--live)}
@@ -115,6 +118,31 @@ footer p{margin:0}
   pre{font-size:.76rem;padding:44px 12px 12px}
   .steps{grid-template-columns:1fr;gap:16px}
 }
+
+/* motion */
+.btn,.copy,.theme,.facts .i,.spec .i,.pi{transition:background-color .2s,border-color .2s,color .2s,transform .2s}
+@media (prefers-reduced-motion:no-preference){
+  .btn:hover{transform:translateY(-1px)}
+  .btn:hover .i{animation:nudge .6s ease}
+  .copy:hover,.theme:hover{transform:translateY(-1px)}
+  .facts li:hover .i,.spec li:hover .i,.os:hover .pi{transform:scale(1.12)}
+  @keyframes nudge{50%{transform:translateY(2px)}}
+  .flow{animation:flow 1.2s linear infinite}
+  @keyframes flow{to{stroke-dashoffset:-22}}
+  .arc{animation:arc 2.4s ease-out infinite;opacity:0}
+  .arc:nth-of-type(2){animation-delay:.3s}.arc:nth-of-type(3){animation-delay:.6s}
+  @keyframes arc{0%{opacity:0}25%{opacity:1}70%,100%{opacity:0}}
+  .packet{offset-path:path("M108 112 C136 112 142 100 170 100");animation:travel 2.4s cubic-bezier(.45,0,.55,1) infinite}
+  @keyframes travel{0%{offset-distance:0%;opacity:0}15%{opacity:1}85%{opacity:1}100%{offset-distance:100%;opacity:0}}
+  .person{transform-box:fill-box;transform-origin:50% 100%;animation:breathe 4s ease-in-out infinite}
+  @keyframes breathe{50%{transform:scale(1.04);opacity:.75}}
+  .blink{animation:blink 1.6s ease-in-out infinite}
+  @keyframes blink{50%{opacity:.2}}
+  .hero::before{animation:drift 24s linear infinite}
+  @keyframes drift{to{background-position:32px 32px,32px 32px}}
+  .anim .reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s ease}
+  .anim .reveal.in{opacity:1;transform:none}
+}
 </style>
 </head>
 <body>
@@ -170,11 +198,13 @@ footer p{margin:0}
         <path d="M150 182h252l-12 14H162z" stroke-linejoin="round"/>
       </g>
       <circle cx="59" cy="112" r="5" style="fill:var(--accent)"/>
-      <circle cx="88" cy="53" r="4.5" style="fill:var(--live)"/>
+      <circle class="blink" cx="88" cy="53" r="4.5" style="fill:var(--live)"/>
       <rect x="190" y="52" width="172" height="100" style="fill:var(--well)"/>
-      <circle cx="276" cy="92" r="16" style="fill:var(--accent);opacity:.85"/>
-      <path d="M244 152c4-26 18-38 32-38s28 12 32 38z" style="fill:var(--accent);opacity:.85"/>
-      <path d="M108 112 C136 112 142 100 170 100" fill="none" stroke-width="2" stroke-dasharray="5 6" style="stroke:var(--accent)"/>
+      <g class="person" style="fill:var(--accent);opacity:.85"><circle cx="276" cy="92" r="16"/><path d="M244 152c4-26 18-38 32-38s28 12 32 38z"/></g>
+      <circle class="blink" cx="350" cy="62" r="3.5" style="fill:var(--live)"/>
+      <path class="flow" d="M108 112 C136 112 142 100 170 100" fill="none" stroke-width="2" stroke-dasharray="5 6" style="stroke:var(--accent)"/>
+      <circle class="packet" r="4" style="fill:var(--accent)"/>
+      <g fill="none" stroke-width="2" stroke-linecap="round" style="stroke:var(--accent)"><path class="arc" d="M108 34a8 8 0 0 1 0 12"/><path class="arc" d="M112 28a16 16 0 0 1 0 24"/><path class="arc" d="M116 22a24 24 0 0 1 0 36"/></g>
       <g font-family="ui-monospace,Menlo,Consolas,monospace" font-size="11" style="fill:var(--soft)">
         <text x="114" y="92">Wi-Fi</text>
         <text x="190" y="28">Phone Camera</text>
@@ -183,14 +213,14 @@ footer p{margin:0}
   </figure>
 </div>
 
-<ul class="grid spec">
+<ul class="grid spec reveal">
   <li><svg class="i" aria-hidden="true"><use href="#wifi"/></svg>Wi-Fi, no cable</li>
   <li><svg class="i" aria-hidden="true"><use href="#lock"/></svg>Paired and encrypted</li>
   <li><svg class="i" aria-hidden="true"><use href="#nomark"/></svg>No watermark, no account</li>
   <li><svg class="i" aria-hidden="true"><use href="#code"/></svg>Free, MIT licensed</li>
 </ul>
 
-<section class="grid" aria-labelledby="h-what">
+<section class="grid reveal" aria-labelledby="h-what">
   <div class="label"><span class="n">01</span><h2 id="h-what">What it does</h2></div>
   <div class="body">
     <ul class="facts">
@@ -202,7 +232,7 @@ footer p{margin:0}
   </div>
 </section>
 
-<section class="grid" id="install" aria-labelledby="h-install">
+<section class="grid reveal" id="install" aria-labelledby="h-install">
   <div class="label"><span class="n">02</span><h2 id="h-install">Install</h2></div>
   <div class="body">
     <div class="os">
@@ -246,7 +276,7 @@ sudo dnf install phonecam akmod-v4l2loopback</pre></div>
   </div>
 </section>
 
-<section class="grid" id="start" aria-labelledby="h-start">
+<section class="grid reveal" id="start" aria-labelledby="h-start">
   <div class="label"><span class="n">03</span><h2 id="h-start">Quick start</h2></div>
   <div class="body">
     <ol class="steps">
@@ -259,12 +289,20 @@ sudo dnf install phonecam akmod-v4l2loopback</pre></div>
 </section>
 </main>
 
-<footer>
+<footer class="reveal">
   <p>MIT licensed &middot; <a href="https://github.com/epawan/phonecam">GitHub</a> &middot; <a href="https://github.com/epawan/phonecam/issues">Report an issue</a></p>
   <p>Signing key: <a href="key.gpg">key.gpg</a> &middot; <a href="key.asc">key.asc</a> &middot; <a href="phonecam.repo">phonecam.repo</a></p>
 </footer>
 </div>
 <script>
+(function(){
+  var root=document.documentElement;
+  if('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+    root.classList.add('anim');
+    var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{rootMargin:'0px 0px -8% 0px'});
+    document.querySelectorAll('.reveal').forEach(function(el){io.observe(el)});
+  }
+})();
 (function(){
   var root=document.documentElement,btn=document.getElementById('theme'),k='phonecam-theme';
   try{var s=localStorage.getItem(k);if(s)root.dataset.theme=s}catch(e){}
