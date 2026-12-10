@@ -24,7 +24,7 @@ else
 fi
 
 echo "==> 2/5 Checking system packages (GStreamer + PyGObject)"
-PKGS="python3-gi gir1.2-gst-plugins-base-1.0 gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-base gstreamer1.0-plugins-bad"
+PKGS="python3-gi gir1.2-gst-plugins-base-1.0 gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-base gstreamer1.0-plugins-bad v4l2loopback-utils"
 MISSING=""
 for p in $PKGS; do dpkg -s "$p" >/dev/null 2>&1 || MISSING="$MISSING $p"; done
 if [ -n "$MISSING" ]; then
@@ -41,7 +41,7 @@ sudo tee /etc/modules-load.d/phonecam.conf >/dev/null <<'EOF'
 v4l2loopback
 EOF
 sudo tee /etc/modprobe.d/phonecam.conf >/dev/null <<'EOF'
-options v4l2loopback devices=2 video_nr=10,11 card_label="Phone Camera","PhoneCam internal (do not select)" exclusive_caps=1,1
+options v4l2loopback devices=2 video_nr=10,11 card_label="Phone Camera,PhoneCam internal (do not select)" exclusive_caps=1,1
 EOF
 if ! lsmod | grep -q '^v4l2loopback'; then
   sudo modprobe v4l2loopback
@@ -55,6 +55,12 @@ elif [ ! -e /dev/video11 ]; then
     echo "       sudo modprobe -r v4l2loopback && sudo modprobe v4l2loopback"
     echo "    Until then only the legacy source needs it; the default source works without it."
   fi
+fi
+
+# Members of group video can repair the cameras without a password (phonecam repair, via /dev/v4l2loopback).
+if ! id -nG "$USER" | tr ' ' '\n' | grep -qx video; then
+  echo "    adding $USER to group video (takes effect after logging out and back in)"
+  sudo usermod -aG video "$USER"
 fi
 
 echo "==> 4/5 Installing the phonecam command"

@@ -13,6 +13,20 @@ except (ImportError, ValueError):      # no PyGObject/GStreamer (e.g. Windows): 
 name = "gst"
 _VA_BAD = False          # process-lifetime: VA decoding failed once
 CAPS_FLOW = "pixel-aspect-ratio=1/1"
+# rotation (degrees clockwise) -> GstVideoOrientationMethod (videoflip/vapostproc "video-direction")
+FLIP = {0: 0, 90: 1, 180: 2, 270: 3}
+
+
+def flip_desc(rotation):
+    """videoflip element for a rotation; named so the direction can be changed live."""
+    return f"videoflip name=flip video-direction={FLIP.get(int(rotation or 0), 0)}"
+
+
+def _set_flip(pipe, rotation):
+    """Change the rotation of a running pipeline in place (the fixed output caps re-letterbox it)."""
+    el = pipe.get_by_name("flip") if pipe is not None else None
+    if el is not None:
+        el.set_property("video-direction", FLIP.get(int(rotation or 0), 0))
 
 
 def has_element(n):
@@ -20,7 +34,9 @@ def has_element(n):
 
 
 def _wrap(data, pts_ns=None):
-    buf = Gst.Buffer.new_wrapped(bytes(data))
+    data = bytes(data)
+    # new_wrapped(b"") returns NULL and logs GStreamer-CRITICAL; use an empty buffer instead.
+    buf = Gst.Buffer.new_wrapped(data) if data else Gst.Buffer.new()
     if pts_ns is not None:
         buf.pts = pts_ns
     return buf
@@ -160,11 +176,12 @@ class _Pipe:
 
 
 class GstDecoder:
-    """appsrc(h264) -> decoder -> appsink.  decoder=auto tries VA first, falls back to software."""
+    """appsrc(h264) -> decoder -> appsink.  decoder=auto uses VA only when the VA probe passed, else software."""
 
-    def __init__(self, out_w, out_h, mode, on_frame, on_decode_ms=None):
+    def __init__(self, out_w, out_h, mode, on_frame, on_decode_ms=None, rotation=0):
         self.w, self.h, self.mode = out_w, out_h, mode
         self.on_frame, self.on_decode_ms = on_frame, on_decode_ms
+        self.rotation = rotation
         self.cfg_pkt = None
         self.pipe = None
         self.kind = None
@@ -177,18 +194,21 @@ class GstDecoder:
 
     def _build(self, kind):
         if kind == "va":
-            d = "vah264dec ! vapostproc add-borders=true"
+            d = f"vah264dec ! vapostproc name=flip video-direction={FLIP.get(self.rotation, 0)} add-borders=true"
         else:
-            d = "avdec_h264 thread-type=slice max-threads=2 ! videoconvertscale add-borders=true"
+            d = (f"avdec_h264 thread-type=slice max-threads=2 ! {flip_desc(self.rotation)} "
+                 f"! videoconvertscale add-borders=true")
         self.pipe = _Pipe(d, self.w, self.h, self.on_frame, self.on_decode_ms)
         self.kind = kind
 
     def start(self):
         global _VA_BAD
+        from .. import hwdecode
         kind = "sw"
-        if self.mode == "va" or (self.mode == "auto" and not _VA_BAD):
-            if has_element("vah264dec") and has_element("vapostproc"):
-                kind = "va"
+        # auto never runs VA in this process unless a separate-process probe proved it safe (see hwdecode.py)
+        want = "sw" if (self.mode == "auto" and _VA_BAD) else hwdecode.choose(self.mode)
+        if want == "va" and has_element("vah264dec") and has_element("vapostproc"):
+            kind = "va"
         try:
             self._build(kind)
         except Exception:
@@ -196,6 +216,13 @@ class GstDecoder:
                 raise
             _VA_BAD = True
             self._build("sw")
+
+    def set_rotation(self, rotation):
+        """Live: no pipeline rebuild, the output size never changes (rotated frames are pillarboxed)."""
+        self.rotation = int(rotation or 0)
+        with self._lk:
+            if self.pipe is not None:
+                _set_flip(self.pipe.pipe, self.rotation)
 
     def push(self, pkt):
         with self._lk:
@@ -240,13 +267,15 @@ class GstV4l2Decoder:
     """Legacy source: raw frames from the scrcpy client's loopback device."""
     name = "v4l2src"
 
-    def __init__(self, device, out_w, out_h, on_frame):
+    def __init__(self, device, out_w, out_h, on_frame, rotation=0):
         self.device, self.w, self.h, self.on_frame = device, out_w, out_h, on_frame
+        self.rotation = rotation
         self.pipe = None
         self.last_frame_t = None
 
     def start(self):
-        d = (f"v4l2src device={self.device} do-timestamp=true ! videoconvertscale add-borders=true "
+        d = (f"v4l2src device={self.device} do-timestamp=true ! {flip_desc(self.rotation)} "
+             f"! videoconvertscale add-borders=true "
              f"! video/x-raw,format=I420,width={self.w},height={self.h},{CAPS_FLOW} "
              f"! appsink name=sink sync=false max-buffers=1 drop=true emit-signals=true")
         self.pipe = Gst.parse_launch(d)
@@ -259,6 +288,10 @@ class GstV4l2Decoder:
             self.last_frame_t = time.monotonic()
             self.on_frame(s.get_buffer())
         return Gst.FlowReturn.OK
+
+    def set_rotation(self, rotation):
+        self.rotation = int(rotation or 0)
+        _set_flip(self.pipe, self.rotation)
 
     def push(self, pkt):
         pass

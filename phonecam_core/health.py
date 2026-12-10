@@ -27,7 +27,7 @@ def compute(s):
             reasons.append("high_latency")
             degraded = True
         if w["stalls"] >= 3:
-            reasons.append("wifi_stalls" if s.get("kind") == "wifi" else "stalls")
+            reasons.append("wifi_stalls" if s.get("kind") in ("wifi", "app") else "stalls")
             degraded = True
         if w["drop_ratio"] > 0.25 or (w["decode_ms_p95"] or 0) > 60:
             reasons.append("decoder_drops")
