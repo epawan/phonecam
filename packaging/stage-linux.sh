@@ -22,7 +22,7 @@ install -m 644 "$SRC/LICENSE" "$DEST$P/share/doc/phonecam/LICENSE"
 [ -f "$SRC/README.md" ] && install -m 644 "$SRC/README.md" "$DEST$P/share/doc/phonecam/README.md"
 printf 'v4l2loopback\n' > "$DEST/etc/modules-load.d/phonecam.conf"
 # /dev/video10 = "Phone Camera" (Meet/Zoom); /dev/video11 = internal (legacy source and tests)
-printf 'options v4l2loopback devices=2 video_nr=10,11 card_label="Phone Camera","PhoneCam internal (do not select)" exclusive_caps=1,1\n' \
+printf 'options v4l2loopback devices=2 video_nr=10,11 card_label="Phone Camera,PhoneCam internal (do not select)" exclusive_caps=1,1\n' \
   > "$DEST/etc/modprobe.d/phonecam.conf"
 chmod 644 "$DEST/etc/modprobe.d/phonecam.conf" "$DEST/etc/modules-load.d/phonecam.conf"
 chmod -R u+rwX,go+rX,go-w "$DEST"

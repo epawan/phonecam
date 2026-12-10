@@ -45,6 +45,7 @@ release/
 *.zip
 
 # ── Logs, runtime, temp ──────────────────────────────────────────────
+/codex_entry.md
 *.log
 *.sock
 *.pid

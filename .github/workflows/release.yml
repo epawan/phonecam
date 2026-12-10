@@ -113,6 +113,8 @@ jobs:
           for f in $common install.ps1; do
             [ -e "$f" ] && cp -r "$f" "stage/windows/$name/"
           done
+          mkdir -p "stage/windows/$name/packaging/windows"
+          cp packaging/windows/LICENSE-UnityCapture.txt "stage/windows/$name/packaging/windows/"
           find stage -name '__pycache__' -prune -exec rm -rf {} +
           tar -C stage/linux -czf "dist/${name}-linux.tar.gz" "$name"
           (cd stage/windows && zip -qr "../../dist/${name}-windows.zip" "$name")
@@ -156,12 +158,29 @@ jobs:
             Copy-Item (Join-Path $inner.FullName $f) scrcpy-bundle
           }
           Copy-Item (Join-Path $inner.FullName "LICENSE") scrcpy-bundle\LICENSE-scrcpy.txt -ErrorAction SilentlyContinue
+      - name: Download and verify Unity Capture (PhoneCam virtual camera, MIT)
+        shell: pwsh
+        run: |
+          $commit = (Select-String -Path packaging/versions.env -Pattern '^UNITYCAPTURE_COMMIT=(.+)$').Matches[0].Groups[1].Value
+          $sums = @{
+            "UnityCaptureFilter64.dll" = (Select-String -Path packaging/versions.env -Pattern '^UNITYCAPTURE_SHA256_64=(.+)$').Matches[0].Groups[1].Value
+            "UnityCaptureFilter32.dll" = (Select-String -Path packaging/versions.env -Pattern '^UNITYCAPTURE_SHA256_32=(.+)$').Matches[0].Groups[1].Value
+          }
+          New-Item -ItemType Directory -Force unitycapture-bundle | Out-Null
+          foreach ($f in $sums.Keys) {
+            Invoke-WebRequest "https://raw.githubusercontent.com/schellingb/UnityCapture/$commit/Install/$f" -OutFile "unitycapture-bundle\$f" -UseBasicParsing
+            $got = (Get-FileHash "unitycapture-bundle\$f" -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $sums[$f]) { throw "SHA256 mismatch for ${f}: $got" }
+          }
+          Copy-Item packaging\windows\LICENSE-UnityCapture.txt unitycapture-bundle\
       - name: Build
         shell: pwsh
         run: |
           python packaging/windows/make_icon.py packaging/windows/phonecam.ico
           pyinstaller --noconfirm --clean packaging/windows/PhoneCam.spec
           Copy-Item -Recurse scrcpy-bundle dist\PhoneCam\scrcpy
+          Copy-Item -Recurse unitycapture-bundle dist\PhoneCam\unitycapture
+          Copy-Item packaging\windows\Uninstall-camera.cmd dist\PhoneCam\
           Copy-Item packaging\windows\README-WINDOWS.txt dist\PhoneCam\
           Copy-Item LICENSE dist\PhoneCam\
       - name: Smoke test

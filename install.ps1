@@ -1,12 +1,29 @@
 # PhoneCam installer for Windows (PowerShell 5.1+).  Run:  powershell -ExecutionPolicy Bypass -File install.ps1
 # Installs to %LOCALAPPDATA%\PhoneCam: venv (av, pyvirtualcam, numpy), scrcpy 5.0.1 (adb.exe + scrcpy-server),
-# the app, and a Start Menu shortcut.  OBS Studio (for the OBS Virtual Camera) must be installed separately.
+# the app, the PhoneCam virtual camera (bundled Unity Capture filter, MIT; one UAC prompt) and a Start Menu
+# shortcut.  OBS Studio is not needed.  Uninstall:  powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+param([switch]$Uninstall)
 $ErrorActionPreference = "Stop"
 $Ver = "5.0.1"
 $Zip = "scrcpy-win64-v$Ver.zip"
 $Base = "https://github.com/Genymobile/scrcpy/releases/download/v$Ver"
 $Root = Join-Path $env:LOCALAPPDATA "PhoneCam"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$UcCommit = "3ed54c325e0ad71afcf4f246c07e5e17b3d7f2d2"
+$UcSums = @{ "UnityCaptureFilter64.dll" = "72812f5363d8ecb45632253f8c8c888844b1b62e27616f3c8cc21064ccde25e5";
+             "UnityCaptureFilter32.dll" = "aa3ebdf03dea7f3aab3dd7b724751f49ed71672256b57c6a19aa6809cabf30ba" }
+
+if ($Uninstall) {
+    $App = Join-Path $Root "app"; $Py = Join-Path $Root "venv\Scripts\python.exe"
+    if ((Test-Path $Py) -and (Test-Path (Join-Path $App "phonecam_core"))) {
+        Push-Location $App
+        try { & $Py -m phonecam_core.cli stop 2>$null; & $Py -m phonecam_core.cli vcam unregister } finally { Pop-Location }
+    }
+    Remove-Item -Force (Join-Path ([Environment]::GetFolderPath("Programs")) "PhoneCam.lnk") -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $Root -ErrorAction SilentlyContinue
+    Write-Host "PhoneCam removed (settings and pairings were in $Root)."
+    exit 0
+}
 
 Write-Host "==> 1/6 Checking Python 3.12+"
 $py = $null
@@ -66,13 +83,23 @@ $lnk.Description = "Use your Android phone as a webcam"
 $lnk.Save()
 # `python -m` puts the working directory (the app folder) on sys.path, so no global PYTHONPATH is needed
 
-Write-Host "==> 6/6 Checking for OBS Virtual Camera"
-$clsid = "{A3FCE0F5-3493-419F-958A-ABA1250EC20B}"
-$found = (Test-Path "HKLM:\SOFTWARE\Classes\CLSID\$clsid") -or (Test-Path "HKLM:\SOFTWARE\Classes\WOW6432Node\CLSID\$clsid") -or (Test-Path "HKLM:\SOFTWARE\Classes\Wow6432Node\CLSID\$clsid")
-if (-not $found) {
-    Write-Warning "OBS Virtual Camera not found. Install OBS Studio 30+ from https://obsproject.com, open it once, click 'Start Virtual Camera' once (this registers the camera), then close OBS."
+Write-Host "==> 6/6 Installing the PhoneCam virtual camera (Unity Capture filter, MIT; Windows asks for permission once)"
+$Uc = Join-Path $App "unitycapture"
+New-Item -ItemType Directory -Force -Path $Uc | Out-Null
+foreach ($f in $UcSums.Keys) {
+    $dst = Join-Path $Uc $f
+    if (-not (Test-Path $dst) -or ((Get-FileHash $dst -Algorithm SHA256).Hash.ToLower() -ne $UcSums[$f])) {
+        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/schellingb/UnityCapture/$UcCommit/Install/$f" -OutFile $dst -UseBasicParsing
+    }
+    $got = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
+    if ($got -ne $UcSums[$f]) { Remove-Item -Force $dst; throw "SHA256 mismatch for $f (got $got). Aborting." }
 }
-
+Copy-Item -Force (Join-Path $Here "packaging\windows\LICENSE-UnityCapture.txt") $Uc -ErrorAction SilentlyContinue
+Push-Location $App
+try { & $Py -m phonecam_core.cli vcam register } finally { Pop-Location }
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning "The PhoneCam camera was not installed. PhoneCam can also use OBS Virtual Camera (OBS Studio 30+, click Start Virtual Camera once), or re-run this installer."
+}
 Write-Host ""
 Write-Host "Done. Start 'PhoneCam' from the Start Menu (opens http://127.0.0.1:7748/), or run: $App\phonecam.cmd start"
-Write-Host "On the phone: enable Developer options > USB debugging, plug in USB, accept the prompt."
+Write-Host "On the phone: open the PhoneCam app and tap Start Wi-Fi camera, or use USB debugging. In Meet/Zoom choose 'PhoneCam'."

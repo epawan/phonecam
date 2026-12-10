@@ -10,7 +10,6 @@ window is hidden or minimised.
 """
 
 import json
-import os
 import subprocess
 import sys
 import threading
@@ -36,6 +35,7 @@ from gi.repository import Adw, Gdk, GLib, Gst, Gtk  # noqa: E402
 
 try:
     from phonecam_core import config as pcfg, osdeps  # noqa: E402
+    from phonecam_core.cli import read_pid  # noqa: E402
 except ImportError:
     sys.exit("phonecam_core not found; run install.sh")
 
@@ -67,6 +67,9 @@ CSS = b"""
 """
 
 
+UNREACHABLE = "Unreachable — open PhoneCam on the phone and keep the screen on"
+
+
 def http(method, path, body=None, timeout=2):
     """(json|None, error|None); error is "unreachable", "404", or the server's message."""
     data = None if body is None else json.dumps(body).encode()
@@ -86,20 +89,15 @@ def http(method, path, body=None, timeout=2):
         return None, "unreachable"
 
 
+def http_bg(method, path, body=None):
+    threading.Thread(target=http, args=(method, path, body), daemon=True).start()
+
+
 def cli_command(*args):
     sibling = HERE / "phonecam"
     if sibling.is_file():
         return [sys.executable, str(sibling), *args]
     return ["phonecam", *args]
-
-
-def read_pid():
-    try:
-        pid = int(osdeps.pid_path().read_text().strip())
-        os.kill(pid, 0)
-        return pid
-    except (OSError, ValueError):
-        return None
 
 
 # ---------- preview: 640x360 I420 frames from the daemon's shm socket ----------
@@ -171,7 +169,7 @@ class ShmPreview:
 class PhoneCamWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="PhoneCam")
-        self.set_default_size(460, 900)
+        self.set_default_size(520, 740)
         self.updating = False
         self.busy = False
         self.camera_ids = []
@@ -181,6 +179,14 @@ class PhoneCamWindow(Adw.ApplicationWindow):
         self.visible = True
         self.poll_id = None
         self.last_state = {}
+        self.fetching = False
+        self.scan_requested = False
+        self.discovery = None
+        self.local_pair = None
+        self.pair_name = ""
+        self.pair_starting = False
+        self.power_error = ""
+        self.settings_open = False
 
         css = Gtk.CssProvider()
         css.load_from_data(CSS)
@@ -188,16 +194,31 @@ class PhoneCamWindow(Adw.ApplicationWindow):
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         toolbar = Adw.ToolbarView()
-        toolbar.add_top_bar(Adw.HeaderBar())
+        header = Adw.HeaderBar()
+        toolbar.add_top_bar(header)
         self.toast = Adw.ToastOverlay()
         toolbar.set_content(self.toast)
         self.set_content(toolbar)
         page = Adw.PreferencesPage()
-        self.toast.set_child(page)
+        settings = Adw.PreferencesPage()
+        stack = Gtk.Stack()
+        stack.add_named(page, "camera")
+        stack.add_named(settings, "settings")
+        self.toast.set_child(stack)
+        settings_button = Gtk.ToggleButton(icon_name="emblem-system-symbolic",
+                                          tooltip_text="Settings and diagnostics")
+
+        def switch_page(button):
+            self.settings_open = button.get_active()
+            stack.set_visible_child_name("settings" if self.settings_open else "camera")
+            self.sync_preview()
+
+        settings_button.connect("toggled", switch_page)
+        header.pack_end(settings_button)
 
         # preview
         g = Adw.PreferencesGroup()
-        page.add(g)
+        preview_group = g
         self.preview = ShmPreview()
         self.picture = Gtk.Picture(paintable=self.preview.paintable, can_shrink=True,
                                    content_fit=Gtk.ContentFit.CONTAIN)
@@ -226,9 +247,19 @@ class PhoneCamWindow(Adw.ApplicationWindow):
         self.power_btn.add_css_class("suggested-action")
         self.power_btn.connect("clicked", self.on_power)
         g.add(self.power_btn)
+        self.rotation = 0
+        self.rotate_btn = Gtk.Button(label="Rotate", margin_top=6, tooltip_text="Rotate the picture 90° clockwise")
+        self.rotate_btn.add_css_class("pill")
+        self.rotate_btn.connect("clicked", self.on_rotate)
+        g.add(self.rotate_btn)
+        self.output_help = Gtk.Button(label="How to fix the camera device")
+        self.output_help.connect("clicked", self.show_output_help)
+        self.output_help.set_visible(False)
+        g.add(self.output_help)
+        page.add(preview_group)
 
         g = Adw.PreferencesGroup()
-        page.add(g)
+        settings.add(g)
         self.pause_row = Adw.SwitchRow(title="Pause camera",
                                        subtitle="Shows a Paused card instead of video")
         self.pause_row.connect("notify::active", self.on_pause)
@@ -240,7 +271,7 @@ class PhoneCamWindow(Adw.ApplicationWindow):
 
         # health
         g = Adw.PreferencesGroup(title="Link")
-        page.add(g)
+        settings.add(g)
         self.delay_row = self.info_row(g, "Network delay (est.)")
         self.fps_row_info = self.info_row(g, "Frame rate")
         self.level_row = self.info_row(g, "Quality in use")
@@ -250,7 +281,7 @@ class PhoneCamWindow(Adw.ApplicationWindow):
 
         # settings
         g = Adw.PreferencesGroup(title="Settings")
-        page.add(g)
+        settings.add(g)
         self.auto_row = Adw.SwitchRow(title="Auto quality",
                                       subtitle="Lowers quality on a weak link and restores it later")
         self.auto_row.connect("notify::active", self.on_auto)
@@ -268,13 +299,43 @@ class PhoneCamWindow(Adw.ApplicationWindow):
 
         g = Adw.PreferencesGroup(title="Connection",
                                  description="USB is used first; Wi-Fi when no cable is plugged in.")
-        page.add(g)
+        settings.add(g)
         self.phone_row = Adw.ActionRow(title="Devices", subtitle="-")
         g.add(self.phone_row)
+        self.app_row = Adw.SwitchRow(title="Wi-Fi via PhoneCam app",
+                                     subtitle="Works without Developer options; pair the phone once below")
+        self.app_row.connect("notify::active", lambda r, _p: self.on_bool("app_wifi", r))
+        g.add(self.app_row)
+        self.standby_row = Adw.SwitchRow(title="Wi-Fi via Wireless debugging (adb) standby",
+                                         subtitle="Needs Developer options; the phone may prompt about wireless debugging")
+        self.standby_row.connect("notify::active", lambda r, _p: self.on_bool("adb_wifi_standby", r))
+        g.add(self.standby_row)
         self.wifi_row = Adw.EntryRow(title="Wi-Fi address (IP:port)")
         self.wifi_row.set_show_apply_button(True)
         self.wifi_row.connect("apply", self.on_wifi_apply)
         g.add(self.wifi_row)
+
+        # phones (Wi-Fi app)
+        g = Adw.PreferencesGroup(title="Phones",
+                                 description="Open PhoneCam on your phone and tap Start Wi-Fi camera.")
+        page.add(g)
+        refresh = Gtk.Button(label="Connect phone", valign=Gtk.Align.CENTER)
+        refresh.connect("clicked", self.on_probe)
+        g.set_header_suffix(refresh)
+        self.phones_group = g
+        self.phone_rows = []
+        self.phones_sig = None
+        self.empty_row = Adw.ActionRow(title="Connect a phone",
+                                       subtitle="Keep both devices on the same Wi-Fi.")
+        g.add(self.empty_row)
+        self.addr_row = Adw.EntryRow(title="Add phone by IP address (IP or IP:port)")
+        self.addr_row.set_show_apply_button(True)
+        self.addr_row.set_visible(False)
+        self.addr_row.connect("apply", self.on_addr_apply)
+        g.add(self.addr_row)
+        self.pair_dialog = None
+        self.wait_dialog = None
+        self.pair_state = "idle"
 
         self.connect("map", lambda *_: self.set_visible_state(True))
         self.connect("unmap", lambda *_: self.set_visible_state(False))
@@ -308,7 +369,7 @@ class PhoneCamWindow(Adw.ApplicationWindow):
         return False
 
     def sync_preview(self):
-        want = self.visible and not self.minimised() and self.preview_row.get_active()
+        want = self.visible and not self.settings_open and not self.minimised() and self.preview_row.get_active()
         (self.preview.start if want else self.preview.stop)()
 
     # ---------- widgets ----------
@@ -346,7 +407,7 @@ class PhoneCamWindow(Adw.ApplicationWindow):
             self.no_signal.set_visible(False)
         else:
             self.no_signal.set_visible(True)
-            self.no_signal.set_label("No video" if self.last_state.get("running") else "Camera off")
+            self.no_signal.set_label(self.status_row.get_title())
         return True
 
     def set_pill(self, text, cls):
@@ -358,6 +419,9 @@ class PhoneCamWindow(Adw.ApplicationWindow):
     # ---------- state sync ----------
 
     def refresh(self):
+        if self.fetching:
+            return
+        self.fetching = True
         threading.Thread(target=self._fetch, daemon=True).start()
 
     def _fetch(self):
@@ -367,16 +431,37 @@ class PhoneCamWindow(Adw.ApplicationWindow):
             live, err = http("GET", "/status")
         running = live is not None or read_pid() is not None
         devices = []
-        if self.visible:
+        if self.visible and self.settings_open:
             try:
                 out = subprocess.run([osdeps.adb_path(), "devices"], capture_output=True,
                                      text=True, timeout=5).stdout.splitlines()[1:]
                 devices = [l.split()[0] for l in out if l.strip().endswith("device")]
             except (OSError, subprocess.SubprocessError, IndexError):
                 pass
-        GLib.idle_add(self._apply_state, running, live, pcfg.load_config(), devices)
+        cfg = pcfg.load_config()
+        offline = None
+        if not running and self.scan_requested and self.visible:
+            try:
+                from phonecam_core.discovery import Discovery
+                from phonecam_core.pairing import PairStore
+                store = PairStore()
+                if self.discovery is None:
+                    self.discovery = Discovery(addrs_fn=lambda: pcfg.load_config().get("app_addrs", []), store=store)
+                    self.discovery.start()
+                offline = [{"id": did, "name": p.name, "addr": p.addr, "port": p.port,
+                            "paired": store.is_paired(did), "pair_open": p.pair_open,
+                            "busy": p.busy, "last_seen_s": 0}
+                           for did, p in self.discovery.peers().items()]
+            except OSError as exc:
+                self.scan_requested = False
+                GLib.idle_add(self.notify, f"Could not look for phones: {exc}")
+        elif self.discovery is not None:
+            self.discovery.stop()
+            self.discovery = None
+        GLib.idle_add(self._apply_state, running, live, cfg, devices, offline)
 
-    def _apply_state(self, running, live, cfg, devices):
+    def _apply_state(self, running, live, cfg, devices, offline=None):
+        self.fetching = False
         self.updating = True
         live = live or {}
         v2 = live.get("api") == 2
@@ -389,16 +474,23 @@ class PhoneCamWindow(Adw.ApplicationWindow):
         out = live.get("output") or {}
         tr = live.get("transport") or {}
         via = (tr.get("kind") or live.get("via") or "")
-        via_txt = {"usb": "USB", "wifi": "Wi-Fi"}.get(str(via).lower(), via)
+        via_txt = live.get("via_label") or {"usb": "USB", "wifi": "Wi-Fi", "app": "Wi-Fi (app)"}.get(str(via).lower(), via)
 
+        peers = (live.get("app") or {}).get("peers", offline or [])
         if not running:
-            title, sub, pill = "Stopped", "Phone camera is off", ("Off", "pc-idle")
+            title, sub, pill = ("Camera couldn't start", self.power_error, ("Error", "pc-bad")) if self.power_error else (
+                "Camera off", "Start the camera for Meet or Zoom, or connect a phone below.", ("Off", "pc-idle"))
+        elif state == "stopping":
+            title, sub, pill = "Stopping camera", "Closing the video stream", ("Stopping", "pc-idle")
         elif not live:
             title, sub, pill = "Starting...", "Waiting for PhoneCam", ("Starting", "pc-warn")
         elif state == "paused":
             title, sub, pill = "Paused", "Video stopped for privacy", ("Paused", "pc-idle")
         elif state == "waiting":
-            title, sub, pill = "Waiting for phone", "Plug in USB or turn on Wireless debugging", PILLS["down"]
+            sub = ("Select Pair next to your phone below." if any(not p["paired"] for p in peers)
+                   else "On your phone, open PhoneCam and tap Start Wi-Fi camera." if st.get("app_wifi", True)
+                   else "Connect your phone over USB or enable Wi-Fi via PhoneCam in Settings.")
+            title, pill = "Waiting for phone", ("Waiting", "pc-warn")
         elif state == "reconnecting":
             title, sub, pill = "Reconnecting...", "Holding the last frame", PILLS["reconnecting"]
         else:
@@ -406,11 +498,20 @@ class PhoneCamWindow(Adw.ApplicationWindow):
             pill = PILLS.get(health.get("status", "ok"), PILLS["ok"])
             if fs == "hold":
                 pill = ("Holding", "pc-warn")
-            title = "Camera on" if state == "streaming" else state.capitalize()
-            sub = f"Streaming to {cfg['device']}" + (f" via {via_txt}" if via_txt else "")
-            if via_txt == "Wi-Fi":
-                sub += " (USB is smoother)"
+            title = "Camera live" if state == "streaming" and fs == "live" else "Connecting to camera"
+            sub = ('Select “Phone Camera” in Meet or Zoom.' if title == "Camera live"
+                   else "Waiting for video from the phone.")
+            if via_txt:
+                sub = f"{via_txt} · {sub}"
+            if title != "Camera live" and fs != "hold":
+                pill = ("Connecting", "pc-warn")
         self.status_row.set_title(title)
+        output_locked = not running and bool(self.power_error) and any(
+            text in self.power_error for text in ("not a output device", "not an output device", "not found",
+                                                  "phonecam repair", "reboot"))
+        self.output_help.set_visible(output_locked)
+        if output_locked:
+            sub = "The Linux Phone Camera device is stuck in capture mode."
         self.status_row.set_subtitle(sub)
         self.set_pill(*pill)
 
@@ -422,6 +523,11 @@ class PhoneCamWindow(Adw.ApplicationWindow):
             self.power_btn.set_sensitive(True)
         self.pause_row.set_sensitive(bool(live))
         self.pause_row.set_active(state == "paused" or bool(live.get("paused")))
+        try:
+            self.rotation = int(st.get("rotation") or 0) % 360
+        except (TypeError, ValueError):
+            self.rotation = 0
+        self.rotate_btn.set_label(f"Rotate ({self.rotation}°)")
 
         # link
         if v2 and running:
@@ -437,6 +543,10 @@ class PhoneCamWindow(Adw.ApplicationWindow):
                 lvl += f"\nLimited by {stream['cap_reason']} (cap level {stream.get('cap')})"
             if stream.get("decoder"):
                 lvl += f"\nDecoder: {stream['decoder']}"
+                hv = (stream.get("hw_decode") or {}).get("verdict")
+                if hv and hv != "safe" and stream["decoder"] != "vah264dec":
+                    lvl += {"unsafe": " (hardware decoding failed its safety test)",
+                            "probing": " (testing hardware decoding)"}.get(hv, "")
             self.level_row.set_subtitle(lvl)
             ph = live.get("phone") or {}
             if ph.get("battery_pct") is not None:
@@ -462,6 +572,9 @@ class PhoneCamWindow(Adw.ApplicationWindow):
         for r in (self.res_row, self.fps_row, self.bitrate_row):
             r.set_sensitive(not auto)
         self.usb_row.set_active(bool(st.get("prefer_usb", True)))
+        self.standby_row.set_active(bool(st.get("adb_wifi_standby", False)))
+        self.app_row.set_active(bool(st.get("app_wifi", True)))
+        self.update_phones(live.get("app"), offline)
         cams = live.get("cameras") or cfg.get("cameras") or []
         ids = [c["id"] for c in cams]
         if ids != self.camera_ids:
@@ -497,19 +610,86 @@ class PhoneCamWindow(Adw.ApplicationWindow):
 
     # ---------- actions ----------
 
+    def show_output_help(self, btn):
+        """Repair the virtual cameras without a password first (phonecam repair); fall back to the sudo command
+        only when this user cannot reach /dev/v4l2loopback."""
+        btn.set_sensitive(False)
+
+        def work():
+            try:
+                r = subprocess.run(cli_command("repair"), capture_output=True, text=True, timeout=30)
+                rc, out = r.returncode, (r.stdout or r.stderr).strip()
+            except (OSError, subprocess.SubprocessError) as exc:
+                rc, out = 3, str(exc)
+            GLib.idle_add(done, rc, out)
+
+        def done(rc, out):
+            btn.set_sensitive(True)
+            if rc == 0:
+                self.power_error = ""
+                self.notify("Virtual camera repaired. Select Start camera again.")
+                self.refresh()
+                return False
+            if rc == 4:
+                heading, body = "Restart the computer", "The camera device is held by a stuck process. Only a reboot can release it."
+            elif rc == 3:
+                heading, body = ("Reset the Linux camera device",
+                                 "Close apps using Phone Camera. Run this command in Terminal, then select Start camera again.")
+            else:
+                heading, body = "Could not repair the camera device", "Close apps using Phone Camera and try again."
+            dlg, present = self.make_dialog(heading, body)
+            text = out + ("\n\nsudo modprobe -r v4l2loopback && sudo modprobe v4l2loopback" if rc == 3 else "")
+            command = Gtk.Label(label=text, selectable=True, wrap=True)
+            command.add_css_class("monospace")
+            dlg.set_extra_child(command)
+            dlg.add_response("close", "Close")
+            present(dlg)
+            return False
+
+        threading.Thread(target=work, daemon=True).start()
+
     def on_power(self, _btn):
-        running = read_pid() is not None
+        if self.pair_starting or self.pair_state in ("connecting", "code", "confirmed"):
+            return self.notify("Finish pairing before starting the camera.")
+        running = self.last_state.get("running", False)
+        self.power_error = ""
         self.busy = True
         self.power_btn.set_sensitive(False)
         self.power_btn.set_label("Stopping..." if running else "Starting...")
 
         def work():
-            subprocess.run(cli_command("stop" if running else "toggle"),
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            GLib.idle_add(done)
+            error = ""
+            log = osdeps.log_path()
+            try:
+                offset = log.stat().st_size if log.exists() else 0
+                result = subprocess.run(cli_command("stop" if running else "toggle"),
+                                        capture_output=True, text=True, timeout=15)
+                if result.returncode:
+                    error = (result.stderr or result.stdout).strip()
+                elif not running:
+                    for _ in range(20):
+                        if http("GET", "/v2/status", timeout=0.25)[0] is not None:
+                            break
+                        time.sleep(0.2)
+                    else:
+                        with log.open() as stream:
+                            stream.seek(offset)
+                            lines = stream.read().splitlines()
+                        error = next((line.removeprefix("phonecam: ") for line in reversed(lines)
+                                      if line.startswith("phonecam: ")), "See the PhoneCam log for details.")
+            except (OSError, subprocess.SubprocessError) as exc:
+                error = str(exc)
+            GLib.idle_add(done, error)
 
-        def done():
+        def done(error):
             self.busy = False
+            if error and running:      # the daemon did not stop: say so plainly, a toast is too easy to miss
+                dlg, present = self.make_dialog("PhoneCam did not stop", error)
+                dlg.add_response("close", "Close")
+                present(dlg)
+            elif error:
+                self.power_error = error
+                self.notify(error)
             self.refresh()
             return False
 
@@ -541,6 +721,11 @@ class PhoneCamWindow(Adw.ApplicationWindow):
         if self.updating or row.get_selected() == Gtk.INVALID_LIST_POSITION:
             return
         self.send({row.key: row.options[row.get_selected()][0]})
+
+    def on_rotate(self, _btn):
+        self.rotation = (self.rotation + 90) % 360
+        self.rotate_btn.set_label(f"Rotate ({self.rotation}°)")
+        self.send({"rotation": self.rotation})
 
     def on_camera(self, row, _p):
         i = row.get_selected()
@@ -582,8 +767,237 @@ class PhoneCamWindow(Adw.ApplicationWindow):
 
         threading.Thread(target=work, daemon=True).start()
 
+    # ---------- phones (Wi-Fi app) ----------
+    def update_phones(self, app, offline):
+        if self.local_pair is not None:
+            self.update_pairing(self.local_pair.snapshot())
+        if app is not None:
+            peers = list(app.get("peers", []))
+            if self.local_pair is None:
+                self.update_pairing(app.get("pairing") or {})
+        else:                      # daemon stopped: show what is paired on this computer
+            peers = list(offline or [])
+            seen = {p["id"] for p in peers}
+            try:
+                from phonecam_core.pairing import PairStore
+                for did, p in PairStore().public_view().items():
+                    if did not in seen:
+                        peers.append({"id": did, "name": p.get("name") or did[:8], "addr": p.get("addr"), "paired": True,
+                                      "pair_open": False, "busy": False, "last_seen_s": None})
+            except Exception:      # noqa: BLE001
+                pass
+        self.empty_row.set_title("Looking for phones…" if self.scan_requested else "No phones connected")
+        self.empty_row.set_subtitle("Open PhoneCam on your phone and tap Start Wi-Fi camera, or enter its IP below."
+                                    if self.scan_requested else "Select Connect phone to find your phone on Wi-Fi.")
+        sig = tuple((p["id"], p.get("name"), p.get("addr"), p["paired"], p["pair_open"], p.get("busy"),
+                     p.get("last_seen_s") is None, bool(p.get("unreachable"))) for p in peers)
+        if sig == self.phones_sig:
+            return
+        self.phones_sig = sig
+        for r in self.phone_rows:
+            self.phones_group.remove(r)
+        self.phone_rows = []
+        self.empty_row.set_visible(not peers)
+        for p in peers:
+            if p["paired"]:
+                state = ("Paired · In use" if p.get("busy") else "Paired · Offline"
+                         if p.get("last_seen_s") is None else UNREACHABLE
+                         if p.get("unreachable") else "Paired · Available")
+            else:
+                state = "Ready to pair" if p["pair_open"] else "Tap Pair new computer on your phone"
+            row = Adw.ActionRow(title=p.get("name") or p["id"][:8], subtitle=state)
+            if p["paired"]:
+                btn = Gtk.Button(label="Forget", valign=Gtk.Align.CENTER)
+                btn.connect("clicked", self.on_forget, p["id"], p.get("name"))
+            else:
+                btn = Gtk.Button(label="Pair", valign=Gtk.Align.CENTER)
+                btn.add_css_class("suggested-action")
+                btn.connect("clicked", self.on_pair, p["id"], p.get("name"), p.get("addr"), p.get("port"),
+                            p["pair_open"])
+            row.add_suffix(btn)
+            self.phones_group.add(row)
+            self.phone_rows.append(row)
+
+    def on_probe(self, _btn):
+        self.scan_requested = True
+        self.addr_row.set_visible(True)
+        if self.discovery is not None:
+            self.discovery.probe_now()
+        http_bg("POST", "/v2/app/probe", {})
+        self.refresh()
+
+    def on_addr_apply(self, row):
+        addr = row.get_text().strip()
+        if not addr:
+            return
+        if not pcfg.valid_app_addr(addr):
+            return self.notify("That is not an IP address")
+        row.set_text("")
+        self.on_pair(None, None, "your phone", addr, None, False)
+
+    def make_dialog(self, heading, body):
+        if hasattr(Adw, "AlertDialog"):
+            return Adw.AlertDialog(heading=heading, body=body), lambda d: d.present(self)
+        d = Adw.MessageDialog(transient_for=self, heading=heading, body=body)
+        return d, lambda d: d.present()
+
+    def on_pair(self, _btn, device_id, name, addr, port, ready):
+        if ready:
+            return self.start_pair(device_id, name, addr, port)
+        dlg, present = self.make_dialog(f"Pair with {name or 'your phone'}",
+                                        "On your phone, open PhoneCam and tap Pair new computer. Then select Continue here.")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("continue", "Continue")
+        dlg.set_response_appearance("continue", Adw.ResponseAppearance.SUGGESTED)
+        dlg.connect("response", lambda _, response: self.start_pair(device_id, name, addr, port)
+                    if response == "continue" else None)
+        present(dlg)
+
+    def start_pair(self, device_id, name, addr, port):
+        if self.pair_starting or self.pair_state in ("connecting", "code", "confirmed"):
+            return self.notify("Pairing is already in progress.")
+        self.pair_starting = True
+        self.pair_name = name or "your phone"
+        self.update_pairing({"state": "connecting"})
+
+        def work():
+            job = None
+            body = {"device_id": device_id} if device_id else {"addr": addr}
+            body["compare"] = True
+            _, err = http("POST", "/v2/app/pair", body, timeout=5)
+            if err == "unreachable":
+                from phonecam_core.app_proto import app_port
+                from phonecam_core.discovery import split_addr
+                from phonecam_core.pairing import PairingJob, PairStore
+                if addr:
+                    try:
+                        host, resolved_port = split_addr(addr, port or app_port())
+                        job = PairingJob(PairStore())
+                        _, err = job.start(host, resolved_port, compare=True)
+                    except OSError as exc:
+                        err = str(exc)
+                else:
+                    err = "Select Connect phone to find the phone again."
+            GLib.idle_add(done, job, err)
+
+        def done(job, error):
+            self.pair_starting = False
+            self.local_pair = job
+            if error:
+                self.pair_failed(error)
+            self.refresh()
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def pair_failed(self, error):
+        self.update_pairing({"state": "failed", "error": error})
+        return False
+
+    def ask_code(self, name):
+        dlg, present = self.make_dialog(f"Pair with {name}",
+                                        "Enter the six-digit code showing on your phone.")
+        entry = Gtk.Entry(max_length=6, input_purpose=Gtk.InputPurpose.DIGITS, placeholder_text="000000",
+                          halign=Gtk.Align.CENTER, width_chars=8)
+        entry.add_css_class("title-1")
+        dlg.set_extra_child(entry)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("ok", "Pair")
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_response_enabled("ok", False)
+        dlg.set_default_response("ok")
+
+        def changed(e):
+            txt = "".join(c for c in e.get_text() if c.isdigit())
+            if txt != e.get_text():
+                e.set_text(txt)
+            dlg.set_response_enabled("ok", len(txt) == 6)
+        entry.connect("changed", changed)
+        dlg.connect("response", self.on_code_response, entry)
+        self.pair_dialog = dlg
+        present(dlg)
+
+    def on_code_response(self, _dlg, response, entry):
+        self.pair_dialog = None
+        if response != "ok":
+            self.cancel_pair()
+            return
+        code = entry.get_text()
+
+        def work():
+            if self.local_pair is not None:
+                _, err = self.local_pair.submit_code(code)
+            else:
+                _, err = http("POST", "/v2/app/pair/code", {"code": code}, timeout=5)
+            if err:
+                GLib.idle_add(self.pair_failed, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def cancel_pair(self):
+        if self.local_pair is not None:
+            self.local_pair.cancel()
+        else:
+            http_bg("POST", "/v2/app/pair/cancel", {})
+
+    def update_pairing(self, pairing):
+        state = pairing.get("state", "idle")
+        if state == "idle" and self.pair_starting:
+            return
+        if state == self.pair_state:
+            return
+        prev, self.pair_state = self.pair_state, state
+        if state == "connecting":
+            self.phones_group.set_description(f"Connecting to {self.pair_name}…")
+        if state == "code":
+            self.ask_code(pairing.get("device") or self.pair_name)
+        elif state == "confirmed" and self.wait_dialog is None:
+            number = pairing.get("number")
+            if number:
+                dlg, present = self.make_dialog("Approve on your phone",
+                                                "If the number matches on both screens, tap Allow on your phone.")
+                digits = Gtk.Label(label=number)
+                digits.add_css_class("title-1")
+                dlg.set_extra_child(digits)
+            else:
+                dlg, present = self.make_dialog("Code correct", "Tap Allow on the phone.")
+                dlg.set_extra_child(Gtk.Spinner(spinning=True, width_request=32, height_request=32))
+            dlg.add_response("cancel", "Cancel")
+            dlg.connect("response", lambda *_: self.cancel_pair())
+            self.wait_dialog = dlg
+            present(dlg)
+        elif state in ("done", "failed"):
+            if self.wait_dialog:
+                self.wait_dialog.close()
+                self.wait_dialog = None
+            if self.pair_dialog and state == "failed":
+                self.pair_dialog.close()
+                self.pair_dialog = None
+            self.local_pair = None
+            if prev != "idle":
+                message = (f"Paired with {pairing.get('device') or 'the phone'}. Select Start camera to use it."
+                           if state == "done" else pairing.get("error") or "Pairing failed")
+                self.phones_group.set_description(message)
+                self.notify(message)
+
+    def on_forget(self, _btn, device_id, name):
+        def work():
+            _, err = http("POST", "/v2/app/unpair", {"device_id": device_id})
+            if err == "unreachable":              # daemon stopped: edit the file directly
+                try:
+                    from phonecam_core.pairing import PairStore
+                    PairStore().remove(device_id)
+                    err = None
+                except Exception as e:      # noqa: BLE001
+                    err = str(e)
+            GLib.idle_add(self.notify, err or f"Forgot {name or 'the phone'}. Tap Forget in the phone app too.")
+            GLib.idle_add(lambda: (setattr(self, "phones_sig", None), self.refresh(), False)[2])
+        threading.Thread(target=work, daemon=True).start()
+
     def on_close(self, *_):
         self.preview.stop()
+        if self.discovery is not None:
+            self.discovery.stop()
+        if self.local_pair is not None:
+            self.local_pair.cancel()
         return False  # closing the window leaves the camera running
 
 

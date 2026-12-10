@@ -5,7 +5,9 @@ import os
 
 root = os.path.abspath(os.getcwd())
 datas = [(os.path.join(root, "phonecam_core", "web"), "phonecam_core/web")]
-binaries, hidden = [], ["phonecam_core.media.av_backend", "phonecam_core.fake"]
+# Unity Capture filter (MIT), fetched + SHA256-checked by release.yml into packaging/windows/unitycapture.
+# Shipped next to the exe (copied by release.yml) so regsvr32 registers a stable path, not the _MEIPASS temp.
+binaries, hidden = [], ["phonecam_core.media.av_backend", "phonecam_core.fake", "phonecam_core.winvcam"]
 for pkg in ("av", "pyvirtualcam"):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hidden += h

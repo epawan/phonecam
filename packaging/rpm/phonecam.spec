@@ -1,4 +1,4 @@
-# Built in CI from the release tarball:  rpmbuild -bb --define "pc_version 0.2.0" --define "pc_tag v0.2.0" phonecam.spec
+# Built in CI from the release tarball:  rpmbuild -bb --define "pc_version 0.3.0" --define "pc_tag v0.3.0" phonecam.spec
 # Source0 = phonecam-<tag>-linux.tar.gz   Source1 = scrcpy-server-v5.0.1
 %global debug_package %{nil}
 Name:           phonecam

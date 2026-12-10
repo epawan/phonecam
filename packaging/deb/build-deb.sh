@@ -19,7 +19,7 @@ Architecture: all
 Maintainer: PhoneCam maintainers <noreply@users.noreply.github.com>
 Installed-Size: $SIZE
 Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, adb, v4l2loopback-dkms | v4l2loopback-modules
-Recommends: libnotify-bin
+Recommends: libnotify-bin, v4l2loopback-utils
 Section: video
 Priority: optional
 Homepage: https://github.com/epawan/phonecam
