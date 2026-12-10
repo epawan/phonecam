@@ -328,3 +328,6 @@ Copyright (c) 2026 PhoneCam (epawan).
 
 PhoneCam uses `scrcpy-server` from [scrcpy](https://github.com/Genymobile/scrcpy) to capture the
 phone camera.
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses (the Windows binary is distributed under GPL-2.0).
+To report a vulnerability, see [SECURITY.md](SECURITY.md).

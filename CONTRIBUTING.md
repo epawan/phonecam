@@ -130,3 +130,5 @@ PHONECAM_SERVER_JAR=/path/to/scrcpy-server packaging/deb/build-deb.sh 0.2.0 . ou
 
 Without an Android release keystore, the workflow publishes a `*-debugsigned.apk`.
 Keep an offline backup of the release keystore so future APKs can update existing installs.
+
+Report security issues privately as described in [SECURITY.md](SECURITY.md), not in public issues.

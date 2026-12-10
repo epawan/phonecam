@@ -52,6 +52,7 @@ exit 0
 %files
 %license /usr/share/doc/phonecam/LICENSE
 %doc /usr/share/doc/phonecam/README.md
+%doc /usr/share/doc/phonecam/THIRD_PARTY_NOTICES.md
 /usr/bin/phonecam
 /usr/bin/phonecam-gui
 /usr/lib/phonecam

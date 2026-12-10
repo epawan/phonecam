@@ -19,6 +19,7 @@ install -m 644 "$SRC/phonecam.desktop" "$DEST$P/share/applications/phonecam.desk
 install -m 644 "$SRC/assets/phonecam.svg" "$DEST$P/share/icons/hicolor/scalable/apps/phonecam.svg"
 install -m 644 "$JAR" "$DEST$P/share/phonecam/scrcpy-server"
 install -m 644 "$SRC/LICENSE" "$DEST$P/share/doc/phonecam/LICENSE"
+[ -f "$SRC/THIRD_PARTY_NOTICES.md" ] && install -m 644 "$SRC/THIRD_PARTY_NOTICES.md" "$DEST$P/share/doc/phonecam/THIRD_PARTY_NOTICES.md"
 [ -f "$SRC/README.md" ] && install -m 644 "$SRC/README.md" "$DEST$P/share/doc/phonecam/README.md"
 printf 'v4l2loopback\n' > "$DEST/etc/modules-load.d/phonecam.conf"
 # /dev/video10 = "Phone Camera" (Meet/Zoom); /dev/video11 = internal (legacy source and tests)
